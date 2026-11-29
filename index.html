@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>תמלול שיעורים – ג'מיני</title>
+<style>
+  :root { --bg:#f6f4ef; --card:#fff; --ink:#222; --muted:#6b6b6b; --acc:#1f5f8b; --acc2:#e8f0f6; --err:#a32020; --ok:#1d6b35; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:"Segoe UI","Arial Hebrew",Arial,sans-serif; font-size:16px; line-height:1.5; }
+  header { background:var(--acc); color:#fff; padding:14px 24px; }
+  header h1 { margin:0; font-size:22px; text-align:right; }
+  header p { margin:2px 0 0; opacity:.85; font-size:14px; }
+  main { max-width:1000px; margin:0 auto; padding:18px; }
+  .card { background:var(--card); border-radius:10px; padding:16px 18px; margin-bottom:16px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  h2 { margin:0 0 10px; font-size:18px; text-align:right; color:var(--acc); }
+  label { display:block; font-weight:600; margin:10px 0 4px; }
+  input[type=text], input[type=password], input[type=number], select, textarea {
+    width:100%; padding:8px 10px; border:1px solid #c9c9c9; border-radius:6px; font:inherit; background:#fff; }
+  textarea { resize:vertical; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; }
+  .row > div { flex:1 1 220px; }
+  .tabs { display:flex; gap:6px; margin-bottom:8px; }
+  .tabs button { flex:none; background:#eee; color:#333; }
+  .tabs button.on { background:var(--acc); color:#fff; }
+  button { font:inherit; padding:9px 18px; border:none; border-radius:6px; background:var(--acc); color:#fff; cursor:pointer; }
+  button:hover { filter:brightness(1.1); }
+  button:disabled { background:#9aa; cursor:default; }
+  button.sec { background:var(--acc2); color:var(--acc); }
+  .big { font-size:18px; padding:12px 30px; }
+  .checks label { display:inline-flex; align-items:center; gap:6px; font-weight:normal; margin-left:18px; }
+  #log { background:#1e1e1e; color:#d6d6d6; font-family:Consolas,monospace; font-size:13px; padding:10px; border-radius:6px; max-height:220px; overflow:auto; white-space:pre-wrap; direction:rtl; }
+  #log .e { color:#ff8b8b; } #log .o { color:#8be29b; }
+  #result { min-height:360px; font-family:"David","Times New Roman",serif; font-size:17px; line-height:1.7; }
+  .muted { color:var(--muted); font-size:14px; }
+  details summary { cursor:pointer; font-weight:700; color:var(--acc); font-size:18px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { border-bottom:1px solid #e3e3e3; padding:5px 6px; text-align:right; }
+  .status { font-weight:700; }
+  .status.ok { color:var(--ok); } .status.err { color:var(--err); }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>תמלול שיעורים – ג'מיני</h1>
+  <p>יידיש / אנגלית / עברית / ארמית ← עברית נקייה, עם אימות מקורות וקובץ וורד</p>
+</header>
+<main>
+
+<details class="card" id="settingsBox">
+  <summary>הגדרות (פעם אחת)</summary>
+  <label for="apiKey">מפתח API של ג'מיני</label>
+  <input type="password" id="apiKey" autocomplete="off" placeholder="הדבק כאן את המפתח">
+  <div class="muted">המפתח נשמר רק בדפדפן הזה במחשב שלך. הוא לא נשמר בקובץ.</div>
+  <div style="margin-top:8px"><button class="sec" id="btnSaveKey">שמור מפתח וטען מודלים</button> <span id="keyStatus" class="status"></span></div>
+
+  <div class="row">
+    <div><label for="modelMain">מודל לתמלול</label><select id="modelMain"></select></div>
+    <div><label for="modelCheck">מודל לאימות מקורות</label><select id="modelCheck"></select></div>
+  </div>
+  <div class="row">
+    <div><label for="thinkMain">רמת חשיבה בתמלול</label><select id="thinkMain"><option value="low">נמוכה (זול)</option><option value="auto">רגילה</option><option value="high">גבוהה</option></select></div>
+    <div><label for="thinkCheck">רמת חשיבה באימות</label><select id="thinkCheck"><option value="auto">רגילה</option><option value="low">נמוכה (זול)</option><option value="high">גבוהה</option></select></div>
+  </div>
+
+  <div class="row">
+    <div><label for="rate">שער הדולר (₪)</label><input type="number" id="rate" step="0.01" min="1"></div>
+    <div><label for="priceIn">מחיר קלט (דולר למיליון טוקנים)</label><input type="number" id="priceIn" step="0.01" min="0"></div>
+    <div><label for="priceOut">מחיר פלט (דולר למיליון טוקנים)</label><input type="number" id="priceOut" step="0.01" min="0"></div>
+  </div>
+  <div class="muted">המחירים משמשים רק להערכת העלות. העלות האמיתית מופיעה ב-AI Studio, בדף Spend.</div>
+
+  <label for="glossary">מילון מונחים ושמות (שורה לכל מונח: "כך נשמע = כך נכתב")</label>
+  <textarea id="glossary" rows="9"></textarea>
+
+  <div style="margin-top:10px"><button class="sec" id="btnSaveSettings">שמור הגדרות</button> <span id="setStatus" class="status"></span></div>
+</details>
+
+<section class="card">
+  <h2>שיעור לתמלול</h2>
+  <div class="tabs">
+    <button id="tabYt" class="on">קישור יוטיוב</button>
+    <button id="tabFile">קובץ מהמחשב</button>
+  </div>
+  <div id="paneYt">
+    <label for="ytUrl">קישור לסרטון</label>
+    <input type="text" id="ytUrl" dir="ltr" placeholder="https://www.youtube.com/watch?v=...">
+    <div class="muted">רק סרטונים ציבוריים.</div>
+  </div>
+  <div id="paneFile" class="hidden">
+    <label for="fileIn">קובץ שמע או וידאו</label>
+    <input type="file" id="fileIn" accept="audio/*,video/*">
+  </div>
+  <label for="title">שם השיעור (לכותרת ולשם הקובץ)</label>
+  <input type="text" id="title" placeholder="למשל: עיונים בבא מציעא דף כא – ייאוש">
+  <div class="checks" style="margin-top:10px">
+    <label><input type="checkbox" id="optTime" checked> חותמות זמן</label>
+    <label><input type="checkbox" id="optSpk" checked> הפרדה בין דוברים</label>
+    <label><input type="checkbox" id="optCheck" checked> אימות פסוקים ומקורות + מראי מקומות</label>
+    <label><input type="checkbox" id="optTwo" checked> שני שלבים: קודם יידיש מדויק, אחר כך עברית (מדויק יותר, קצת יקר יותר)</label>
+  </div>
+  <div class="checks" style="margin-top:8px">
+    <b>מתי צריך את התמלול?</b>
+    <label><input type="radio" name="when" id="whenWait" checked> אפשר לחכות – חצי מחיר</label>
+    <label><input type="radio" name="when" id="whenNow"> דחוף – מחיר מלא, מהיר יותר</label>
+  </div>
+  <div class="muted">"אפשר לחכות": גוגל מריץ בעדיפות נמוכה. אם אין מקום, התוכנה שולחת לתור הלילה של גוגל (גם הוא חצי מחיר) ומחכה – צריך להשאיר את הדף פתוח.</div>
+  <div style="margin-top:14px"><button class="big" id="btnGo">תמלל</button> <span id="timer" class="muted"></span></div>
+</section>
+
+<section class="card">
+  <h2>התקדמות</h2>
+  <div id="log"></div>
+</section>
+
+<section class="card">
+  <h2>התמלול</h2>
+  <div class="muted">אפשר לתקן כאן לפני השמירה. "## " בתחילת שורה = כותרת. שורה ריקה = פסקה חדשה. [?] = מקום שג'מיני ממש לא הבין (נדיר). בוורד, חותמת הזמן היא קישור לרגע הזה ביוטיוב.<br>תיקוני שמות ומונחים שתעשה כאן נלמדים אוטומטית בשמירה ונכנסים למילון לשיעורים הבאים.</div>
+  <textarea id="result" dir="rtl"></textarea>
+  <div style="margin-top:10px">
+    <button id="btnDocx">שמור כקובץ וורד</button>
+    <button class="sec" id="btnCopy">העתק טקסט</button>
+    <button class="sec" id="btnYid">העתק את נוסח היידיש</button>
+    <span id="costNow" class="status"></span>
+  </div>
+</section>
+
+<details class="card">
+  <summary>עלויות – איפה זה עומד ומה בודקים</summary>
+  <h2 style="margin-top:12px">1. ג'מיני (התמלול עצמו) – כאן הכסף</h2>
+  <ul>
+    <li>משלמים מראש לגוגל (קרדיט). כל שיעור יורד מהקרדיט. אין טעינה אוטומטית – כשהקרדיט נגמר, התמלול נעצר ולא נגבה כלום.</li>
+    <li>יש תקרה חודשית של ₪200. מעליה גוגל עוצרת את השימוש.</li>
+    <li>בסוף כל שיעור התוכנה כותבת עלות משוערת, ולמטה יש יומן עם סך החודש.</li>
+    <li><b>כמה הוצאתי באמת:</b> <a href="https://aistudio.google.com/spend" target="_blank" rel="noopener noreferrer">AI Studio ← Spend</a> (מתעדכן באיחור של כמה שעות).</li>
+    <li><b>כמה קרדיט נשאר:</b> <a href="https://console.cloud.google.com/billing" target="_blank" rel="noopener noreferrer">קונסולת החיוב</a> ← סקירה כללית ← "איך אתה משלם" ← Credit balance.</li>
+    <li><b>להטעין קרדיט:</b> באותו דף ← Buy credits.</li>
+  </ul>
+  <h2>2. GitHub Pages (האחסון של הדף הזה) – חינם לגמרי</h2>
+  <ul>
+    <li>הדף מאוחסן בגיטהאב בחינם, בלי כרטיס אשראי ובלי מכסת עדכונים מעשית.</li>
+    <li>התמלול רץ אצל גוגל, לא בגיטהאב – לכן השימוש בדף לא עולה כלום.</li>
+    <li>המפתח של ג'מיני לא נמצא בקוד שבגיטהאב. הוא נשמר רק בדפדפן שלך.</li>
+  </ul>
+  <h2>3. כמה עולה שיעור</h2>
+  <ul>
+    <li>שעת שיעור, שני שלבים + אימות, "אפשר לחכות": כ-₪1–1.5 במחירי היום, כ-₪2–3 מדצמבר (גוגל מכפילה את המחיר).</li>
+    <li>"דחוף" – פי שניים.</li>
+  </ul>
+</details>
+
+<section class="card">
+  <h2>יומן עלויות</h2>
+  <div id="monthTotal" class="status"></div>
+  <table><thead><tr><th>תאריך</th><th>שיעור</th><th>מודל</th><th>עלות משוערת</th></tr></thead><tbody id="histBody"></tbody></table>
+</section>
+
+</main>
+<script>
+"use strict";
+const API = "https://generativelanguage.googleapis.com";
+const $ = (id) => document.getElementById(id);
+function escHtml(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+/* ---------- אחסון ---------- */
+function load(k, def){ try { const v = localStorage.getItem(k); if (v === null) return def; const p = JSON.parse(v); return (p === null || typeof p !== typeof def) ? def : p; } catch(e){ return def; } }
+function save(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
+const clip = (s, n) => String(s || "").slice(0, n);
+
+const DEFAULT_GLOSSARY = [
+  "מארטאן = הרב צבי יונתן מארטאן",
+  "שאבעס = שבת",
+  "גמרא, תויספעס = תוספות",
+  "ראמבאם = רמב\"ם",
+  "ראשי / ראַשי = רש\"י",
+  "ריטבא = ריטב\"א",
+  "רשבא = רשב\"א",
+  "יאוש / ייאוש = ייאוש",
+  "יאוש שלא מדעת = ייאוש שלא מדעת",
+  "השבת אבידה = השבת אבידה",
+  "סימן מובהק = סימן מובהק",
+  "טביעות עין = טביעות עין",
+  "אביי ורבא",
+  "קצות החושן, נתיבות המשפט"
+].join("\n");
+
+let models = [];           // [{name, label, outLimit}]
+let settings = {
+  rate: 3.7, priceIn: 2, priceOut: 12,
+  glossary: DEFAULT_GLOSSARY, modelMain: "", modelCheck: ""
+};
+
+function getKey(){ return clip(load("tm_key", ""), 300).trim(); }
+
+function loadSettings(){
+  const s = load("tm_settings", {});
+  if (typeof s.rate === "number" && s.rate > 0) settings.rate = s.rate;
+  if (typeof s.priceIn === "number" && s.priceIn >= 0) settings.priceIn = s.priceIn;
+  if (typeof s.priceOut === "number" && s.priceOut >= 0) settings.priceOut = s.priceOut;
+  if (typeof s.glossary === "string") settings.glossary = clip(s.glossary, 20000);
+  if (typeof s.modelMain === "string") settings.modelMain = clip(s.modelMain, 120);
+  if (typeof s.modelCheck === "string") settings.modelCheck = clip(s.modelCheck, 120);
+  for (const k of ["thinkMain", "thinkCheck"]) if (["low","auto","high"].includes(s[k])) $(k).value = s[k];
+  $("rate").value = settings.rate; $("priceIn").value = settings.priceIn; $("priceOut").value = settings.priceOut;
+  $("glossary").value = settings.glossary;
+  if (getKey()) $("apiKey").value = getKey();
+}
+function readSettingsFromForm(){
+  const n = (id, d) => { const v = parseFloat($(id).value); return isFinite(v) && v >= 0 ? v : d; };
+  settings.rate = n("rate", 3.7) || 3.7;
+  settings.priceIn = n("priceIn", 2);
+  settings.priceOut = n("priceOut", 12);
+  settings.glossary = clip($("glossary").value, 20000);
+  settings.modelMain = $("modelMain").value || settings.modelMain;
+  settings.modelCheck = $("modelCheck").value || settings.modelCheck;
+  settings.thinkMain = $("thinkMain").value; settings.thinkCheck = $("thinkCheck").value;
+  save("tm_settings", settings);
+}
+
+/* ---------- יומן ---------- */
+function log(msg, cls){ const d = document.createElement("div"); if (cls) d.className = cls;
+  d.textContent = new Date().toLocaleTimeString("he-IL") + "  " + msg; $("log").appendChild(d); $("log").scrollTop = 1e9; }
+
+/* ---------- מודלים ---------- */
+async function api(path, opts){
+  const key = getKey();
+  if (!key) throw new Error("חסר מפתח API. פתח את 'הגדרות' והדבק את המפתח.");
+  const o = Object.assign({ method:"GET", headers:{} }, opts || {});
+  o.headers = Object.assign({ "x-goog-api-key": key }, o.headers);
+  const r = await fetch(API + path, o);
+  const txt = await r.text();
+  let j = null; try { j = JSON.parse(txt); } catch(e){}
+  if (!r.ok) {
+    const m = j && j.error && j.error.message ? j.error.message : txt.slice(0, 300);
+    throw new Error("שגיאה מגוגל (" + r.status + "): " + m);
+  }
+  return j;
+}
+
+async function loadModels(){
+  $("keyStatus").textContent = "טוען מודלים..."; $("keyStatus").className = "status";
+  let list = [], token = "";
+  for (let i = 0; i < 5; i++) {
+    const j = await api("/v1beta/models?pageSize=200" + (token ? "&pageToken=" + encodeURIComponent(token) : ""));
+    list = list.concat(j.models || []);
+    token = j.nextPageToken || ""; if (!token) break;
+  }
+  models = list.filter(m => typeof m.name === "string" && /gemini/i.test(m.name)
+      && Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent")
+      && !/(embed|image|tts|live|native-audio|robotics|computer-use|aqa)/i.test(m.name))
+    .map(m => ({ name: m.name.replace(/^models\//, ""), label: (m.displayName || m.name), outLimit: m.outputTokenLimit || 8192 }))
+    .sort((a, b) => b.name.localeCompare(a.name, "en", { numeric:true }));
+  save("tm_models", models);
+  fillModelSelects();
+  $("keyStatus").textContent = "המפתח תקין. נטענו " + models.length + " מודלים."; $("keyStatus").className = "status ok";
+}
+function fillModelSelects(){
+  for (const id of ["modelMain", "modelCheck"]) {
+    const sel = $(id); sel.textContent = "";
+    for (const m of models) { const o = document.createElement("option"); o.value = m.name; o.textContent = m.name + " – " + m.label; sel.appendChild(o); }
+  }
+  const pick = (want, pref) => {
+    if (want && models.some(m => m.name === want)) return want;
+    const stable = models.filter(m => !/preview|exp/i.test(m.name));
+    const pool = stable.length ? stable : models;
+    const f = pool.find(m => pref.test(m.name)) || pool[0];
+    return f ? f.name : "";
+  };
+  $("modelMain").value = pick(settings.modelMain, /pro/i);
+  $("modelCheck").value = pick(settings.modelCheck, /pro/i);
+}
+function outLimit(model){ const m = models.find(x => x.name === model); return Math.min((m && m.outLimit) || 8192, 65536); }
+
+/* ---------- הנחיות ---------- */
+function chunkRules(ch){
+  if (!ch) return [];
+  const mm = Math.round(ch.len / 60);
+  const out = ["", "חשוב – זה קטע מתוך הקלטה ארוכה (קטע " + (ch.i + 1) + "). אורכו כ-" + mm + " דקות" + (ch.tail ? " ועוד " + ch.tail + " שניות" : "") + "."];
+  if (ch.i > 0) out.push("• ייתכן שהקטע מתחיל באמצע משפט – השמט את שארית המשפט הקטוע שבתחילתו, כי היא כבר תומללה בקטע הקודם.");
+  if (ch.tail) out.push("• תמלל עד הדקה " + String(mm).padStart(2, "0") + ":00 של הקטע. משפט שמתחיל לפני כן – השלם עד סופו (ההקלטה ממשיכה עוד " + ch.tail + " שניות לשם כך). אל תתחיל משפט שמתחיל אחרי " + String(mm).padStart(2, "0") + ":00.");
+  out.push("• חותמות הזמן – לפי הזמן בתוך הקטע הזה, מ-00:00:00.");
+  out.push("• אם אין בקטע דיבור בכלל – החזר רק: [אין דיבור]");
+  return out;
+}
+const ASHK_KEY = [
+    "   מפתח ההברה האשכנזית – פענח לפיו כל מילה עברית וארמית, וכתוב אותה בכתיב התקני:",
+    "   • ת רפה נשמעת כמו ס: 'שאבעס'=שבת, 'בייס'=בית, 'אמעס'=אמת, 'תורס כהנים'=תורת כהנים.",
+    "   • קמץ נשמע כמו o או u: 'דוד'/'דוּוויד'=דוד, 'מוקעם'/'מוּקעם'=מקום, 'חוכעם'=חכם, 'פּוסעק'/'פּוּסעק'=פסוק.",
+    "   • חולם נשמע כמו oy או ey: 'טוירע'/'טיירע'=תורה, 'מויעד'=מועד, 'קוידעש'/'קיידעש'=קודש.",
+    "   • צירה נשמע כמו ey או ay: 'אמיין'/'אומיין'=אמן, 'בייס דין'=בית דין.",
+    "   • אין הבחנה בשמיעה בין א/ע, כ/ח, ט/ת, ס/שׂ, ב רפה/ו – בחר בכתיב של המילה הנכונה לפי ההקשר.",
+    "   • הטעמה מלעילית ובליעת תנועות: 'גמאָרע'=גמרא, 'מישנע'=משנה, 'סוּגיע'=סוגיא, 'קַשיע'=קושיא, 'סבָרע'=סברא, 'שיטע'=שיטה, 'הלוּכע'=הלכה.",
+    "   • ראשי תיבות נאמרים כמילה: 'ראמבאם'=רמב\"ם, 'ראַשי'=רש\"י, 'ריטבא'=ריטב\"א, 'מהרשא'=מהרש\"א, 'כאַזאַל'=חז\"ל."
+];
+/* שלב א: יידיש מדויק */
+function promptYiddish(ch){
+  const t = $("optTime").checked, s = $("optSpk").checked;
+  return [
+    "לפניך הקלטה של שיעור תורני. מגיד השיעור מדבר ביידיש, משולבת באנגלית, ומצטט בעברית ובארמית. המונחים התורניים נשמעים בהברה אשכנזית.",
+    "המשימה בשלב הזה: תמלול מדויק בשפת המקור – לא תרגום. בשלב הבא מישהו אחר יתרגם.",
+    "",
+    "כללים:",
+    "1. יידיש – באותיות עבריות בכתיב יידי מקובל, מילה במילה כפי שנאמרה. אנגלית – באותיות לטיניות.",
+    "2. מילים וציטוטים בעברית ובארמית (פסוקים, משנה, גמרא, ראשונים, אחרונים, מונחים) – בכתיב העברי התקני, לא בתעתיק ההגייה.",
+    ...ASHK_KEY,
+    "3. השמט רק גמגומים, 'אה', 'אמ' וחזרה מיידית על אותה מילה. את כל השאר כתוב – גם חזרות על רעיון, גם שאלות לקהל, גם תיקונים עצמיים ('נישט שמואל, משה...'). אל תקצר ואל תסכם.",
+    "4. שמות של אנשים, ספרים וחוקרים – כתוב בדיוק כפי שנשמע. הסימן [?] שמור רק למקרים נדירים: שם או מספר (סימן, דף) שלא ניתן להבין כלל גם מההקשר. בכל מקרה אחר – כתוב את ההשערה הסבירה בלי סימן.",
+    "5. חלק לפסקאות לפי רצף הדיבור (כחצי דקה עד שתי דקות לפסקה).",
+    t ? "6. בתחילת כל פסקה – חותמת זמן בסוגריים מרובעים, למשל [00:03:12]." : "6. בלי חותמות זמן.",
+    s ? "7. אם מדבר יותר מאדם אחד – בתחילת הפסקה 'הרב:' או 'שואל:'. אם רק מגיד השיעור – בלי סימון." : "7. בלי סימון דוברים.",
+    "8. החזר רק את התמלול.",
+    ...chunkRules(ch),
+    "",
+    "מילון מונחים ושמות (לזיהוי מה שנשמע):",
+    settings.glossary || "(ריק)"
+  ].join("\n");
+}
+/* שלב ב: תרגום לעברית נקייה מתוך נוסח היידיש */
+function promptTranslate(yid){
+  const t = $("optTime").checked, s = $("optSpk").checked;
+  return [
+    "לפניך תמלול מדויק ביידיש של קטע משיעור תורני. תרגם אותו לעברית תורנית ברורה, בנוסח נקי של שיעור כתוב.",
+    "",
+    "כללים:",
+    "1. יידיש ואנגלית ← עברית רהוטה של בית המדרש. ציטוטים מהמקרא, מהמשנה, מהגמרא ומהמפרשים – בלשון המקור, כפי שהם בתמלול. אל תוסיף מילים באנגלית בסוגריים.",
+    "2. פעלים יידיים על שורש עברי ('פסקענען', 'מחלק זיין', 'מתרץ זיין') – תרגם את הפועל לעברית והשאר את המונח.",
+    "3. נוסח נקי: השמט מילות מילוי (\"בסדר\", \"איני יודע\", \"כפי שאמרתי\", \"כלומר\" חוזר, \"אז\", \"בעצם\" חוזר), פניות לקהל שאין בהן תוכן, חזרה על אותו משפט, ומשפטים שנקטעו והתחילו מחדש. כשהדובר תיקן את עצמו – כתוב רק את הנוסח המתוקן. שאלה או הערה של הקהל שיש בה תוכן – השאר.",
+    "4. אסור לסכם או לקצר: כל רעיון, ראיה, קושיה, תירוץ, שם ומקור שבתמלול – חייבים להופיע בתרגום.",
+    "5. שמור על קולו של מגיד השיעור, בגוף ראשון.",
+    "6. שמור על החלוקה לפסקאות. מותר לאחד שתי פסקאות קצרות של אותו רעיון. כשמתחיל נושא חדש – כותרת קצרה בשורה נפרדת שמתחילה ב-'## '.",
+    t ? "7. כל פסקה מתחילה בחותמת הזמן של הפסקה המקבילה בתמלול, בדיוק כפי שהיא שם. כשמאחדים פסקאות – החותמת של הראשונה." : "7. בלי חותמות זמן.",
+    s ? "8. סימוני דוברים ('הרב:', 'שואל:') – השאר." : "8. בלי סימון דוברים.",
+    "9. [?] שבתמלול – השאר רק אם גם מההקשר אי אפשר לדעת מה נאמר. אם ההקשר מבהיר – כתוב את הנכון בלי סימן.",
+    "10. ציטוט ממקור – במירכאות.",
+    "11. החזר רק את התרגום.",
+    "",
+    "מילון מונחים ושמות:",
+    settings.glossary || "(ריק)",
+    "",
+    "התמלול ביידיש:",
+    yid
+  ].join("\n");
+}
+/* שלב אחד: ישר לעברית */
+function promptTranscribe(ch){
+  const t = $("optTime").checked, s = $("optSpk").checked;
+  return [
+    "לפניך הקלטה של שיעור תורני. מגיד השיעור מדבר ביידיש, משולבת באנגלית, ומצטט בעברית ובארמית. המונחים התורניים נשמעים בהברה אשכנזית.",
+    "המשימה: לכתוב את כל השיעור בעברית תורנית ברורה, בנוסח נקי.",
+    "",
+    "כללים:",
+    "1. הכול בעברית. יידיש ואנגלית מתורגמים לעברית רהוטה של בית המדרש. ציטוטים מהמקרא, מהמשנה, מהגמרא ומהמפרשים נשארים בלשון המקור.",
+    "2. מונחים שנאמרו בהברה אשכנזית נכתבים בכתיב התקני (למשל 'שאבעס' ← 'שבת', 'תויספעס' ← 'תוספות'). היעזר במילון המונחים שבסוף.",
+    "   מפתח ההברה האשכנזית – פענח לפיו כל מילה עברית וארמית, וכתוב אותה בכתיב התקני:",
+    "   • ת רפה נשמעת כמו ס: 'שאבעס'=שבת, 'בייס'=בית, 'אמעס'=אמת, 'תורס כהנים'=תורת כהנים.",
+    "   • קמץ נשמע כמו o או u: 'דוד'/'דוּוויד'=דוד, 'מוקעם'/'מוּקעם'=מקום, 'חוכעם'=חכם, 'פּוסעק'/'פּוּסעק'=פסוק.",
+    "   • חולם נשמע כמו oy או ey: 'טוירע'/'טיירע'=תורה, 'מויעד'=מועד, 'קוידעש'/'קיידעש'=קודש.",
+    "   • צירה נשמע כמו ey או ay: 'אמיין'/'אומיין'=אמן, 'בייס דין'=בית דין.",
+    "   • אין הבחנה בשמיעה בין א/ע, כ/ח, ט/ת, ס/שׂ, ב רפה/ו – בחר בכתיב של המילה הנכונה לפי ההקשר.",
+    "   • הטעמה מלעילית ובליעת תנועות: 'גמאָרע'=גמרא, 'מישנע'=משנה, 'סוּגיע'=סוגיא, 'קַשיע'=קושיא, 'סבָרע'=סברא, 'שיטע'=שיטה, 'הלוּכע'=הלכה.",
+    "   • ראשי תיבות נאמרים כמילה: 'ראמבאם'=רמב\"ם, 'ראַשי'=רש\"י, 'ריטבא'=ריטב\"א, 'מהרשא'=מהרש\"א, 'כאַזאַל'=חז\"ל.",
+    "   • פעלים יידיים על שורש עברי ('פסקענען', 'מחלק זיין', 'מתרץ זיין') – תרגם את הפועל לעברית והשאר את המונח.",
+    "   • אנגלית משולבת – תרגם לעברית, אלא אם זה שם או מונח מקצועי. אל תוסיף את המילה האנגלית בסוגריים.",
+    "3. נוסח נקי של שיעור כתוב, לא תמלול של דיבור: השמט ביטויי דיבור ומילות מילוי (\"בסדר\", \"איני יודע\", \"כפי שאמרתי\", \"כלומר\" חוזר, \"אז\", \"בעצם\" חוזר), פניות לקהל שאין בהן תוכן (\"ראיתם?\", \"נראה איך זה יתהווה\"), חזרה על אותו משפט פעמיים, ומשפטים שנקטעו והתחילו מחדש. אחד משפטים שבורים למשפט אחד שלם. שאלה או הערה של הקהל שיש בה תוכן – השאר.",
+    "3א. נוסח נקי: בלי גמגומים, מילות מילוי, חזרות והתחלות שנקטעו. אבל אסור לסכם או לקצר. כל רעיון, כל ראיה, כל קושיה וכל תירוץ חייבים להופיע.",
+    "4. שמור על קולו של מגיד השיעור, בגוף ראשון כשהוא מדבר כך.",
+    "5. חלק לפסקאות לפי רצף הרעיונות. כשמתחיל נושא חדש, כתוב כותרת קצרה בשורה נפרדת שמתחילה ב-'## '.",
+    t ? "6. בתחילת כל פסקה כתוב חותמת זמן בסוגריים מרובעים, למשל [00:12:35], לפי זמן תחילת הפסקה בהקלטה." : "6. אל תכתוב חותמות זמן.",
+    s ? "7. אם מדבר יותר מאדם אחד, כתוב בתחילת הפסקה את הדובר: 'הרב:' או 'שואל:' (או שם אם נאמר). אם מדבר רק מגיד השיעור, אל תסמן דובר." : "7. אל תסמן דוברים.",
+    "8. ציטוט ממקור ייכתב במירכאות.",
+    "9. הסימן [?] רק במקרים נדירים: שם או מספר שלא ניתן להבין כלל גם מההקשר. בכל מקרה אחר – כתוב את ההשערה הסבירה בלי סימן.",
+    "10. החזר רק את התמלול, בלי הקדמה ובלי סיכום משלך.",
+    ...chunkRules(ch),
+    "",
+    "מילון מונחים ושמות:",
+    settings.glossary || "(ריק)"
+  ].join("\n");
+}
+function promptCheck(text){
+  return [
+    "לפניך תמלול בעברית של שיעור תורני. השתמש בחיפוש בגוגל (ובאתר ספריא) כדי לבדוק אותו:",
+    "1. כל פסוק, משנה, גמרא, מדרש ודברי ראשונים ואחרונים שמצוטטים – בדוק את הנוסח המדויק במקור.",
+    "2. לכל ציטוט או הפניה למקור – מראה מקום מדויק בסוגריים עגולים, למשל (בבא מציעא כא ע\"ב), (בראשית כח, יב), (רמב\"ם הלכות גזלה ואבדה פי\"א ה\"ז). אם אינך בטוח – (צ\"ע מקור).",
+    "3. שמות של חכמים, ספרים ומונחים תורניים שנכתבו לא נכון.",
+    "4. מקום שמסומן [?] – אם מצאת בוודאות את השם, המספר או המקור הנכון, תקן והסר את ה-[?]. אם לא – השאר.",
+    "אל תחזיר את הטקסט. החזר רק רשימת תיקונים, כמערך JSON בלבד, בלי שום מילה לפניו או אחריו:",
+    "[{\"old\": \"קטע מדויק מתוך התמלול\", \"new\": \"הקטע המתוקן\", \"sefaria\": \"Bava Kamma 62b\", \"quote\": \"המילים מהמקור שמצוטטות\"}]",
+    "השדות sefaria ו-quote – רק כשהמקור נמצא באתר ספריא (תנ\"ך, משנה, תלמוד, מדרש, רמב\"ם, שולחן ערוך, מפרשים): sefaria הוא שם המקום באנגלית בפורמט של ספריא (למשל Psalms 81:4, Shabbat 21b, Mishneh Torah, Scroll of Esther and Hanukkah 3:2), ו-quote הוא 3–10 מילים מהמקור עצמו כפי שהן כתובות שם. בדוק את מראה המקום בספריא לפני שאתה כותב אותו.",
+    "כללים לרשימה: \"old\" חייב להופיע בתמלול אות באות, ולהיות ארוך מספיק (כ-5 עד 15 מילים) כדי שיופיע בו פעם אחת בלבד. להוספת מראה מקום – \"new\" הוא אותו קטע ואחריו הסוגריים. אל תשנה ניסוח, סדר, כותרות או חותמות זמן מעבר לתיקונים האלה.",
+    "",
+    "התמלול:",
+    text
+  ].join("\n");
+}
+function applyCorrections(text, raw){
+  let arr = null;
+  try { const m = raw.match(/\[[\s\S]*\]/); arr = m ? JSON.parse(m[0]) : null; } catch(e){ arr = null; }
+  if (!Array.isArray(arr)) return { text, ok:0, bad:0, failed:true, applied:[] };
+  let ok = 0, bad = 0; const applied = [];
+  for (const c of arr.slice(0, 500)) {
+    if (!c || typeof c.old !== "string" || typeof c.new !== "string" || c.old.length < 4) { bad++; continue; }
+    const i = text.indexOf(c.old);
+    if (i < 0 || text.indexOf(c.old, i + 1) >= 0) { bad++; continue; }
+    text = text.slice(0, i) + c.new + text.slice(i + c.old.length); ok++;
+    if (typeof c.sefaria === "string" && typeof c.quote === "string" && c.sefaria.length > 2) applied.push({ new: c.new, ref: clip(c.sefaria, 80), quote: clip(c.quote, 200) });
+  }
+  return { text, ok, bad, failed:false, applied };
+}
+function normHe(s){ return String(s).replace(/<[^>]+>/g, " ").replace(/[\u0591-\u05C7]/g, "").replace(/[^\u05D0-\u05EA\s]/g, " ").replace(/\s+/g, " ").trim(); }
+function flat(t){ return Array.isArray(t) ? t.map(flat).join(" ") : String(t || ""); }
+async function sefariaCheck(text, list){
+  let okN = 0, badN = 0, checked = false;
+  for (const it of list.slice(0, 80)) {
+    let good = false;
+    try {
+      const r = await fetch("https://www.sefaria.org/api/v3/texts/" + encodeURIComponent(it.ref) + "?version=hebrew&return_format=text_only");
+      if (r.ok) {
+        const j = await r.json(); const src = normHe(flat(j.versions && j.versions[0] && j.versions[0].text));
+        const words = normHe(it.quote).split(" ").filter(w => w.length > 1);
+        const hit = words.filter(w => src.includes(w)).length;
+        good = words.length > 0 && src.length > 0 && hit / words.length >= 0.6;
+      }
+      checked = true;
+    } catch (e) { continue; }
+    if (good) { okN++; continue; }
+    const i = text.indexOf(it.new);
+    if (i >= 0) { const cut = i + (it.new.lastIndexOf(")") + 1 || it.new.length); text = text.slice(0, cut) + " [צ\"ע – לא אומת בספריא]" + text.slice(cut); badN++; }
+  }
+  return { text, okN, badN, checked };
+}
+
+/* ---------- קריאה לג'מיני עם המשך אוטומטי ---------- */
+function addUsage(acc, u){ if (!u) return; acc.inTok += (u.promptTokenCount || 0) + (u.toolUsePromptTokenCount || 0);
+  acc.outTok += (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0); }
+
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+/* תור הלילה של גוגל (Batch) – חצי מחיר, עד 24 שעות. הדף חייב להישאר פתוח. */
+async function batchOne(model, body, label){
+  const req = { contents: body.contents, generationConfig: body.generationConfig };
+  if (body.tools) req.tools = body.tools;
+  const op = await api("/v1beta/models/" + encodeURIComponent(model) + ":batchGenerateContent", { method:"POST", headers:{ "Content-Type":"application/json" },
+    body: JSON.stringify({ batch: { display_name: "tamlul", input_config: { requests: { requests: [ { request: req, metadata: { key: "r1" } } ] } } } }) });
+  const name = (op && (op.name || (op.metadata && op.metadata.name))) || "";
+  if (!/^batches\/[\w-]+$/.test(name)) throw new Error("גוגל לא החזיר מספר תור.");
+  log(label + ": נשלח לתור הלילה של גוגל. מחכה (הדף צריך להישאר פתוח)...");
+  const t0 = Date.now();
+  for (let i = 0; Date.now() - t0 < 26 * 3600e3; i++) {
+    await sleep(i < 10 ? 20000 : 60000);
+    const j = await api("/v1beta/" + name);
+    const st = (j.metadata && j.metadata.state) || j.state || "";
+    if (/SUCCEEDED/.test(st) || j.done) {
+      const resp = j.response || (j.metadata && j.metadata.output) || {};
+      const list = (resp.inlinedResponses && (resp.inlinedResponses.inlinedResponses || resp.inlinedResponses)) || [];
+      const first = Array.isArray(list) ? list[0] : null;
+      if (first && first.response) return first.response;
+      if (first && first.error) throw new Error("התור החזיר שגיאה: " + clip(first.error.message, 200));
+      if (/SUCCEEDED/.test(st)) throw new Error("התור הסתיים בלי תשובה.");
+    }
+    if (/FAILED|CANCELLED|EXPIRED/.test(st)) throw new Error("התור של גוגל נכשל (" + st + ").");
+    if (i % 5 === 4) log(label + ": עדיין בתור (" + Math.round((Date.now() - t0) / 60000) + " דקות)...");
+  }
+  throw new Error("התור לא הסתיים תוך 26 שעות.");
+}
+
+async function generate(model, firstParts, useSearch, acc, label, thinking){
+  const contents = [{ role:"user", parts: firstParts }];
+  const wait = $("whenWait").checked;
+  let full = "", lowMedia = firstParts.some(p => p.file_data), flex = wait, useBatch = false, retries = 0;
+  for (let round = 0; round < 6; round++) {
+    const body = { contents, generationConfig: { maxOutputTokens: outLimit(model), temperature: 0.2 } };
+    if (useSearch) body.tools = [{ google_search: {} }];
+    if (lowMedia) body.generationConfig.mediaResolution = "MEDIA_RESOLUTION_LOW";
+    if (thinking && thinking !== "auto") body.generationConfig.thinkingConfig = { thinkingLevel: thinking };
+    if (flex) body.service_tier = "flex";
+    log(label + (round ? " – המשך " + round : "") + " (" + model + ")...");
+    let j;
+    try {
+      if (useBatch) { delete body.service_tier; j = await batchOne(model, body, label); }
+      else j = await api("/v1beta/models/" + encodeURIComponent(model) + ":generateContent",
+        { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify(body) });
+    } catch (e) {
+      if (useBatch) { log("תור הלילה לא הצליח (" + clip(e.message, 120) + ") – ממשיך במחיר רגיל.", "e"); useBatch = false; flex = false; round--; continue; }
+      if (flex && /\((400|429|500|503)\)/.test(e.message)) {
+        flex = false;
+        if (wait && /\((429|503)\)/.test(e.message)) { log("אין כרגע מקום בעדיפות נמוכה – עובר לתור הלילה של גוגל (גם הוא חצי מחיר).", "e"); useBatch = true; }
+        else log("מסלול החיסכון לא זמין למודל הזה כרגע – ממשיך במחיר רגיל.", "e");
+        round--; continue;
+      }
+      if (/\((429|503)\)/.test(e.message) && retries++ < 3) { log("גוגל עמוס – מנסה שוב בעוד חצי דקה.", "e"); await sleep(30000); round--; continue; }
+      if (!/\(400\)/.test(e.message)) throw e;
+      if (thinking && thinking !== "auto") { log("המודל לא קיבל את הגבלת החשיבה – מנסה בלי.", "e"); thinking = "auto"; round--; continue; }
+      if (!lowMedia) {
+        if (firstParts.some(p => p.video_metadata && (p.video_metadata.start_offset || p.video_metadata.end_offset))) { const er = new Error("CLIP_REJECTED: " + e.message); er.clip = true; throw er; }
+        throw e;
+      }
+      log("המודל לא קיבל את הגדרת החיסכון – מנסה בלי.", "e");
+      lowMedia = false; contents[0].parts = contents[0].parts.map(p => { if (p.video_metadata) { const q = Object.assign({}, p, { video_metadata: Object.assign({}, p.video_metadata) }); delete q.video_metadata.fps; if (!Object.keys(q.video_metadata).length) delete q.video_metadata; return q; } return p; });
+      round--; continue;
+    }
+    addUsage(acc, j.usageMetadata);
+    const c = (j.candidates || [])[0];
+    if (!c) { const why = j.promptFeedback && j.promptFeedback.blockReason ? j.promptFeedback.blockReason : "לא התקבלה תשובה"; throw new Error("ג'מיני לא החזיר טקסט: " + why); }
+    const piece = ((c.content && c.content.parts) || []).filter(p => typeof p.text === "string" && !p.thought).map(p => p.text).join("");
+    full += piece;
+    if (c.finishReason !== "MAX_TOKENS") {
+      if (c.finishReason && c.finishReason !== "STOP") log("הערה: הסתיים עם " + c.finishReason, "e");
+      break;
+    }
+    contents.push({ role:"model", parts:[{ text: piece }] });
+    contents.push({ role:"user", parts:[{ text: "המשך בדיוק מהמקום שבו הפסקת, באותו פורמט, בלי לחזור על טקסט שכבר כתבת." }] });
+  }
+  return full.trim();
+}
+
+/* ---------- העלאת קובץ ---------- */
+async function uploadFile(file){
+  const key = getKey();
+  const mime = file.type || "audio/mpeg";
+  log("מעלה את הקובץ לגוגל (" + (file.size / 1048576).toFixed(1) + " MB)...");
+  const r1 = await fetch(API + "/upload/v1beta/files", { method:"POST", headers:{
+      "x-goog-api-key": key, "X-Goog-Upload-Protocol":"resumable", "X-Goog-Upload-Command":"start",
+      "X-Goog-Upload-Header-Content-Length": String(file.size), "X-Goog-Upload-Header-Content-Type": mime,
+      "Content-Type":"application/json" }, body: JSON.stringify({ file: { display_name: clip(file.name, 100) } }) });
+  if (!r1.ok) throw new Error("פתיחת העלאה נכשלה (" + r1.status + "): " + (await r1.text()).slice(0, 300));
+  const url = r1.headers.get("x-goog-upload-url");
+  if (!url) throw new Error("גוגל לא החזיר כתובת העלאה.");
+  const r2 = await fetch(url, { method:"POST", headers:{ "X-Goog-Upload-Offset":"0", "X-Goog-Upload-Command":"upload, finalize" }, body: file });
+  if (!r2.ok) throw new Error("ההעלאה נכשלה (" + r2.status + "): " + (await r2.text()).slice(0, 300));
+  let info = (await r2.json()).file;
+  for (let i = 0; i < 120 && info.state === "PROCESSING"; i++) {
+    if (i % 3 === 0) log("גוגל מעבד את הקובץ...");
+    await new Promise(r => setTimeout(r, 5000));
+    info = await api("/v1beta/" + info.name);
+  }
+  if (info.state !== "ACTIVE") throw new Error("עיבוד הקובץ בגוגל נכשל (" + info.state + ").");
+  log("הקובץ הועלה.", "o");
+  return { file_data: { mime_type: info.mimeType || mime, file_uri: info.uri } };
+}
+
+/* ---------- עלות ---------- */
+function costOf(acc){ const usd = acc.inTok / 1e6 * settings.priceIn + acc.outTok / 1e6 * settings.priceOut; return usd * settings.rate; }
+function renderHistory(){
+  const h = load("tm_history", []); const body = $("histBody"); body.textContent = "";
+  const now = new Date(); let month = 0;
+  for (const e of (Array.isArray(h) ? h : []).slice().reverse().slice(0, 100)) {
+    if (!e || typeof e !== "object") continue;
+    const d = new Date(e.date); const c = typeof e.cost === "number" ? e.cost : 0;
+    if (d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()) month += c;
+    const tr = document.createElement("tr");
+    for (const v of [isNaN(d) ? "" : d.toLocaleDateString("he-IL"), clip(e.title, 120), clip(e.model, 60), "₪" + c.toFixed(2)]) {
+      const td = document.createElement("td"); td.textContent = v; tr.appendChild(td); }
+    body.appendChild(tr);
+  }
+  $("monthTotal").textContent = "סה\"כ החודש (הערכה): ₪" + month.toFixed(2);
+}
+function addHistory(title, model, cost){
+  const h = load("tm_history", []); const arr = Array.isArray(h) ? h : [];
+  arr.push({ date: new Date().toISOString(), title: clip(title, 120), model: clip(model, 60), cost: Math.round(cost * 100) / 100 });
+  save("tm_history", arr.slice(-500)); renderHistory();
+}
+
+/* ---------- חלוקה לקטעים ---------- */
+const SEG = 600, TAIL = 30;   // קטעים של 10 דקות + 30 שניות לסיום המשפט
+function fmtTs(sec){ sec = Math.max(0, Math.round(sec)); return [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, sec % 60].map(n => String(n).padStart(2, "0")).join(":"); }
+function tsSec(m){ const p = m.split(":").map(Number); return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p[0] * 60 + p[1]; }
+function shiftTimes(text, off){
+  if (!off) return text;
+  const first = text.match(/\[(\d{1,2}:\d{2}(?::\d{2})?)\]/);
+  if (first && tsSec(first[1]) >= off - 45) return text;   // ג'מיני כבר כתב זמן מוחלט
+  return text.replace(/\[(\d{1,2}:\d{2}(?::\d{2})?)\]/g, (all, m) => "[" + fmtTs(tsSec(m) + off) + "]");
+}
+function mediaDuration(file){
+  return new Promise(res => {
+    try {
+      const el = document.createElement(/^video/.test(file.type) ? "video" : "audio"); const u = URL.createObjectURL(file);
+      const done = (v) => { URL.revokeObjectURL(u); res(v); };
+      el.preload = "metadata"; el.onloadedmetadata = () => done(isFinite(el.duration) ? el.duration : 0); el.onerror = () => done(0);
+      setTimeout(() => done(0), 15000); el.src = u;
+    } catch (e) { res(0); }
+  });
+}
+async function decodeMono(file){
+  try {
+    log("מפענח את קובץ השמע בדפדפן (" + (file.size / 1048576).toFixed(0) + " MB) – לקובץ ארוך זה לוקח דקה-שתיים...");
+    const buf = await file.arrayBuffer();
+    const ctx = new OfflineAudioContext(1, 16000, 16000);
+    const ab = await ctx.decodeAudioData(buf);
+    const n = ab.length, out = new Float32Array(n), ch = ab.numberOfChannels;
+    for (let c = 0; c < ch; c++) { const d = ab.getChannelData(c); for (let i = 0; i < n; i++) out[i] += d[i] / ch; }
+    log("הפענוח הצליח: " + Math.round(n / 16000 / 60) + " דקות.", "o");
+    return out;
+  } catch (e) { log("פענוח בדפדפן נכשל (" + clip(e && e.message, 100) + ").", "e"); return null; }
+}
+function wavBlob(f32){
+  const n = f32.length, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) { const x = Math.max(-1, Math.min(1, f32[i])); v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7FFF, true); }
+  return new Blob([b], { type: "audio/wav" });
+}
+const isEmptyChunk = (t) => !t || t.replace(/\[אין דיבור\]/g, "").replace(/\[[\d:]+\]/g, "").trim().length < 40;
+
+/* קטע אחד: שלב א (+ שלב ב) */
+async function doChunk(model, mediaFn, ch, acc, two){
+  const part = await mediaFn(ch);
+  const tag = ch ? "קטע " + (ch.i + 1) + " (מדקה " + Math.round(ch.start / 60) + ")" : "השיעור כולו";
+  if (!two) {
+    const he = await generate(model, [part, { text: promptTranscribe(ch) }], false, acc, tag + ": מתמלל לעברית", $("thinkMain").value);
+    return { yid: "", he };
+  }
+  const yid = await generate(model, [part, { text: promptYiddish(ch) }], false, acc, tag + ": שלב א – יידיש מדויק", $("thinkMain").value);
+  if (isEmptyChunk(yid)) return { yid: "", he: "" };
+  const he = await generate(model, [{ text: promptTranslate(yid) }], false, acc, tag + ": שלב ב – עברית", $("thinkMain").value);
+  return { yid, he };
+}
+
+/* ---------- לימוד מתיקונים ---------- */
+let lastModelText = "", lastYiddish = "";
+function words(s){ return s.split(/\s+/).filter(Boolean); }
+function learnFromEdits(orig, edited){
+  if (!orig || !edited || orig === edited) return [];
+  const P1 = orig.split(/\n\s*\n/), P2 = edited.split(/\n\s*\n/);
+  if (P1.length !== P2.length) return [];
+  const found = [];
+  const clean = (w) => w.replace(/^[(\["'״׳.,:;!?]+|[)\]"'״׳.,:;!?]+$/g, "");
+  for (let k = 0; k < P1.length && found.length < 40; k++) {
+    if (P1[k] === P2[k]) continue;
+    const a = words(P1[k]), b = words(P2[k]); if (a.length > 600 || b.length > 600) continue;
+    const L = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
+    for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    let i = 0, j = 0;
+    while (i < a.length || j < b.length) {
+      if (i < a.length && j < b.length && a[i] === b[j]) { i++; j++; continue; }
+      const ri = i, rj = j;
+      while ((i < a.length || j < b.length) && !(i < a.length && j < b.length && a[i] === b[j])) {
+        if (j >= b.length || (i < a.length && L[i + 1][j] >= L[i][j + 1])) i++; else j++;
+      }
+      const from = a.slice(ri, i).map(clean).join(" ").replace(/\[\?\]/g, "").trim(), to = b.slice(rj, j).map(clean).join(" ").replace(/\[\?\]/g, "").trim();
+      const nA = i - ri, nB = j - rj;
+      const affix = (x, y) => x.length > y.length && x.length - y.length <= 2 && (x.endsWith(y) || x.startsWith(y));
+      if (from && to && from !== to && !affix(from, to) && !affix(to, from) && nA <= 3 && nB <= 4 && /[\u05D0-\u05EA]/.test(to) && !/\d:\d/.test(from + to)) found.push(from + " = " + to);
+    }
+  }
+  return found;
+}
+function addToGlossary(list){
+  const cur = $("glossary").value; const have = new Set(cur.split("\n").map(x => x.trim()));
+  const add = [...new Set(list)].filter(x => !have.has(x)).slice(0, 40);
+  if (!add.length) return [];
+  $("glossary").value = cur.replace(/\s*$/, "") + "\n" + add.join("\n"); readSettingsFromForm(); return add;
+}
+
+/* ---------- הרצה ---------- */
+let mode = "yt", timerId = null, lastVideo = "";
+function setMode(m){ mode = m; $("tabYt").classList.toggle("on", m === "yt"); $("tabFile").classList.toggle("on", m === "file");
+  $("paneYt").classList.toggle("hidden", m !== "yt"); $("paneFile").classList.toggle("hidden", m !== "file"); }
+
+function isYouTube(u){ try { const x = new URL(u); return /^https:$/.test(x.protocol) && /(^|\.)youtube\.com$|(^|\.)youtu\.be$/.test(x.hostname); } catch(e){ return false; } }
+function ytId(u){ try { const x = new URL(u); const id = /youtu\.be$/.test(x.hostname) ? x.pathname.slice(1) : (x.searchParams.get("v") || (x.pathname.match(/\/(?:live|shorts|embed)\/([\w-]{11})/) || [])[1]); return /^[\w-]{11}$/.test(id || "") ? id : ""; } catch(e){ return ""; } }
+
+async function run(){
+  readSettingsFromForm();
+  const model = $("modelMain").value, modelC = $("modelCheck").value || model;
+  if (!getKey()) { log("חסר מפתח API. פתח את 'הגדרות'.", "e"); $("settingsBox").open = true; return; }
+  if (!model) { log("לא נבחר מודל. לחץ 'שמור מפתח וטען מודלים'.", "e"); $("settingsBox").open = true; return; }
+  let mediaFn, dur = 0, split = true, pcm = null;
+  const title = $("title").value.trim() || "שיעור";
+  const two = $("optTwo").checked;
+  $("btnGo").disabled = true; const t0 = Date.now();
+  timerId = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); $("timer").textContent = "זמן: " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }, 1000);
+  const acc = { inTok: 0, outTok: 0 };
+  try {
+    const withClip = (base) => (ch) => ch ? Object.assign({}, base, { video_metadata: Object.assign({}, base.video_metadata || {}, { start_offset: ch.start + "s", end_offset: (ch.start + ch.len + ch.tail) + "s" }) }) : base;
+    if (mode === "yt") {
+      const u = $("ytUrl").value.trim();
+      if (!isYouTube(u)) throw new Error("זה לא נראה כמו קישור יוטיוב תקין.");
+      lastVideo = ytId(u);
+      mediaFn = withClip({ file_data: { file_uri: u }, video_metadata: { fps: 0.1 } });
+    } else {
+      const f = $("fileIn").files[0];
+      if (!f) throw new Error("לא נבחר קובץ.");
+      lastVideo = "";
+      dur = await mediaDuration(f);
+      if (/^video/.test(f.type)) { const m = await uploadFile(f); m.video_metadata = { fps: 0.1 }; mediaFn = withClip(m); }
+      else if ((/mpeg|mp3/.test(f.type) || /\.mp3$/i.test(f.name)) && dur > SEG + 60) {
+        // MP3 אפשר לחתוך לפי בתים – כל קטע עולה לגוגל בנפרד
+        mediaFn = (ch) => { if (!ch) return uploadFile(f); const a = Math.floor(f.size * ch.start / dur), b = Math.min(f.size, Math.ceil(f.size * (ch.start + ch.len + ch.tail) / dur));
+          return uploadFile(new File([f.slice(a, b, "audio/mpeg")], "part" + (ch.i + 1) + ".mp3", { type: "audio/mpeg" })); };
+      } else if (dur > SEG + 60 && (pcm = await decodeMono(f))) {
+        // שמע אחר (m4a, wav, ogg...): מפוענח בדפדפן, וכל קטע עולה כ-WAV מונו 16kHz
+        dur = pcm.length / 16000;
+        mediaFn = (ch) => { if (!ch) return uploadFile(f); const a = Math.floor(ch.start * 16000), b = Math.min(pcm.length, Math.ceil((ch.start + ch.len + ch.tail) * 16000));
+          return uploadFile(new File([wavBlob(pcm.subarray(a, b))], "part" + (ch.i + 1) + ".wav", { type: "audio/wav" })); };
+      } else { const m = await uploadFile(f); mediaFn = () => m; split = false; if (dur > SEG + 60) log("לא הצלחתי לפענח את הקובץ בדפדפן – מתמלל בבת אחת.", "e"); }
+    }
+    /* קטעים של 10 דקות, 3 במקביל. ביוטיוב האורך לא ידוע מראש – ממשיכים עד קטע ריק. */
+    const results = []; let stop = false, whole = false;
+    const maxChunks = !split ? 1 : dur ? Math.max(1, Math.ceil((dur - 20) / SEG)) : 24;
+    for (let g = 0; g < maxChunks && !stop; g += 3) {
+      const idx = []; for (let i = g; i < Math.min(g + 3, maxChunks); i++) idx.push(i);
+      const out = await Promise.all(idx.map(i => {
+        const last = dur && i === maxChunks - 1;
+        const ch = !split || (dur && dur <= SEG + 60) ? null : { i, start: i * SEG, len: last ? Math.max(30, Math.ceil(dur - i * SEG)) : SEG, tail: last ? 0 : TAIL };
+        return doChunk(model, mediaFn, ch, acc, two).catch(e => ({ err: e }));
+      }));
+      for (let k = 0; k < out.length; k++) {
+        const r = out[k], i = idx[k];
+        if (r.err) {
+          if (r.err.clip && i === 0) { whole = true; stop = true; break; }
+          if (i > 0 && /\(400\)/.test(r.err.message)) { log("קטע " + (i + 1) + ": גוגל דחה – כנראה סוף ההקלטה.", "e"); stop = true; break; }
+          throw r.err;
+        }
+        if (isEmptyChunk(r.he)) { if (i > 0) { stop = true; break; } continue; }
+        results[i] = { he: shiftTimes(r.he, i * SEG), yid: shiftTimes(r.yid, i * SEG) };
+        log("קטע " + (i + 1) + " מוכן.", "o");
+      }
+      if (!dur && results.length && !stop) log("ממשיך לקטעים הבאים...");
+    }
+    if (whole) {
+      log("ג'מיני לא קיבל חלוקה לקטעים בקובץ הזה – מתמלל אותו בבת אחת.", "e");
+      const r = await doChunk(model, mediaFn, null, acc, two); results.length = 0; results.push(r);
+    }
+    let text = results.filter(Boolean).map(r => r.he.trim()).join("\n\n");
+    lastYiddish = results.filter(Boolean).map(r => (r.yid || "").trim()).join("\n\n");
+    if (!text) throw new Error("לא התקבל תמלול.");
+    log("התמלול הסתיים (" + text.length.toLocaleString("he-IL") + " תווים).", "o");
+    $("result").value = text;
+    if ($("optCheck").checked && text) {
+      const raw = await generate(modelC, [{ text: promptCheck(text) }], true, acc, "מאמת פסוקים ומקורות ומוסיף מראי מקומות", $("thinkCheck").value);
+      const r = applyCorrections(text, raw);
+      if (r.failed) log("לא הצלחתי לקרוא את רשימת התיקונים – נשאר התמלול בלי אימות.", "e");
+      else {
+        text = r.text; log("האימות הסתיים: " + r.ok + " תיקונים הוכנסו" + (r.bad ? ", " + r.bad + " לא נמצאו בטקסט ודולגו" : "") + ".", "o");
+        const sc = await sefariaCheck(text, r.applied);
+        text = sc.text;
+        if (sc.checked) log("בדיקה מול ספריא: " + sc.okN + " מראי מקומות אומתו, " + sc.badN + " סומנו [צ\"ע – לא אומת בספריא].", sc.badN ? "e" : "o");
+      }
+    }
+    $("result").value = text; lastModelText = text;
+    const q = (text.match(/\[\?\]/g) || []).length;
+    if (q) log("יש " + q + " מקומות מסומנים [?] – כדאי לבדוק רק אותם (הזמן בוורד מקשר לרגע הזה ביוטיוב).", "e");
+    const cost = costOf(acc);
+    $("costNow").textContent = "עלות משוערת: ₪" + cost.toFixed(2) + "  (" + acc.inTok.toLocaleString() + " טוקנים בקלט, " + acc.outTok.toLocaleString() + " בפלט)";
+    addHistory(title, model, cost);
+    log("סיום. עלות משוערת: ₪" + cost.toFixed(2), "o");
+  } catch (e) {
+    log(e && e.message ? e.message : String(e), "e");
+    if (acc.inTok || acc.outTok) addHistory(title + " (נכשל)", model, costOf(acc));
+  } finally {
+    clearInterval(timerId); $("btnGo").disabled = false;
+  }
+}
+
+/* ---------- וורד (docx) בלי ספריות ---------- */
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b){ let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function zip(files){ // [{name, data:Uint8Array}] – stored, no compression
+  const enc = new TextEncoder(); const chunks = []; const central = []; let off = 0;
+  for (const f of files) {
+    const nm = enc.encode(f.name), crc = crc32(f.data), sz = f.data.length;
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+    h.setUint16(10, 0, true); h.setUint16(12, 0x21, true); h.setUint32(14, crc, true); h.setUint32(18, sz, true); h.setUint32(22, sz, true);
+    h.setUint16(26, nm.length, true); h.setUint16(28, 0, true);
+    chunks.push(new Uint8Array(h.buffer), nm, f.data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+    c.setUint16(12, 0, true); c.setUint16(14, 0x21, true); c.setUint32(16, crc, true); c.setUint32(20, sz, true); c.setUint32(24, sz, true);
+    c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+    central.push(new Uint8Array(c.buffer), nm);
+    off += 30 + nm.length + sz;
+  }
+  const cSize = central.reduce((a, b) => a + b.length, 0);
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+  e.setUint32(12, cSize, true); e.setUint32(16, off, true);
+  return new Blob([...chunks, ...central, new Uint8Array(e.buffer)], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+}
+function xmlEsc(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ""); }
+function run_(text, o){ o = o || {};
+  const rp = "<w:rPr><w:rtl/>" + (o.b ? "<w:b/><w:bCs/>" : "") + (o.color ? '<w:color w:val="' + o.color + '"/>' : "") +
+    (o.sz ? '<w:sz w:val="' + o.sz + '"/><w:szCs w:val="' + o.sz + '"/>' : "") + (o.u ? '<w:u w:val="single"/>' : "") + (o.hl ? '<w:highlight w:val="yellow"/>' : "") + "</w:rPr>";
+  return "<w:r>" + rp + '<w:t xml:space="preserve">' + xmlEsc(text) + "</w:t></w:r>"; }
+function para(runs, o){ o = o || {};
+  return "<w:p><w:pPr>" + (o.style ? '<w:pStyle w:val="' + o.style + '"/>' : "") + "<w:bidi/>" + (o.jc ? '<w:jc w:val="' + o.jc + '"/>' : "") + "</w:pPr>" + runs + "</w:p>"; }
+
+function buildDocx(title, text, vid){
+  const body = [], links = [];
+  body.push(para(run_(title), { style:"Title", jc:"center" }));
+  const blocks = text.replace(/\r/g, "").split(/\n\s*\n/);
+  for (const blk of blocks) {
+    for (const lineRaw of blk.split("\n")) {
+      const line = lineRaw.trim(); if (!line) continue;
+      const hm = line.match(/^#{1,3}\s+(.*)$/);
+      if (hm) { body.push(para(run_(hm[1].replace(/\*\*/g, "")), { style:"Heading1" })); continue; }
+      let rest = line.replace(/\*\*/g, ""), runs = "";
+      const tm = rest.match(/^\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s*/);
+      if (tm) {
+        if (vid) { links.push("https://www.youtube.com/watch?v=" + vid + "&amp;t=" + tsSec(tm[1]) + "s"); runs += '<w:hyperlink r:id="rIdL' + links.length + '">' + run_("[" + tm[1] + "]", { color:"1F5F8B", sz:18, u:true }) + "</w:hyperlink>" + run_(" ", { sz:18 }); }
+        else runs += run_("[" + tm[1] + "] ", { color:"808080", sz:18 });
+        rest = rest.slice(tm[0].length); }
+      const sm = rest.match(/^([^\s:]{1,15}(?:\s[^\s:]{1,15})?):\s+/);
+      if (sm && /^(הרב|שואל|שואלת|תלמיד|מגיד השיעור|קול|משתתף)/.test(sm[1])) { runs += run_(sm[1] + ": ", { b:true }); rest = rest.slice(sm[0].length); }
+      runs += run_(rest);
+      body.push(para(runs, { jc:"both" }));
+    }
+  }
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const doc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ' + W + ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>'  + body.join("") +
+    '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/><w:bidi/></w:sectPr></w:body></w:document>';
+  const styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ' + W + '>' +
+    '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="David" w:hAnsi="David" w:cs="David"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="he-IL" w:bidi="he-IL"/></w:rPr></w:rPrDefault>' +
+    '<w:pPrDefault><w:pPr><w:bidi/><w:spacing w:after="160" w:line="312" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
+    '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:bidi/></w:pPr></w:style>' +
+    '<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:pPr><w:bidi/><w:spacing w:after="360"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="36"/><w:szCs w:val="36"/></w:rPr></w:style>' +
+    '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:bidi/><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="1F3864"/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:style>' +
+    '</w:styles>';
+  const ct = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>';
+  const rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>';
+  const drels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+    links.map((u, i) => '<Relationship Id="rIdL' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="' + u + '" TargetMode="External"/>').join("") + '</Relationships>';
+  const enc = new TextEncoder();
+  return zip([
+    { name:"[Content_Types].xml", data: enc.encode(ct) },
+    { name:"_rels/.rels", data: enc.encode(rels) },
+    { name:"word/document.xml", data: enc.encode(doc) },
+    { name:"word/_rels/document.xml.rels", data: enc.encode(drels) },
+    { name:"word/styles.xml", data: enc.encode(styles) }
+  ]);
+}
+
+async function saveDocx(){
+  const text = $("result").value.trim();
+  if (!text) { log("אין טקסט לשמירה.", "e"); return; }
+  const title = $("title").value.trim() || "שיעור";
+  const learned = addToGlossary(learnFromEdits(lastModelText, text));
+  if (learned.length) { log("נלמד מהתיקונים שלך ונוסף למילון: " + learned.join(" | "), "o"); lastModelText = text; }
+  const blob = buildDocx(title, text, lastVideo);
+  const fname = title.replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 100) + ".docx";
+  if (window.showSaveFilePicker) {
+    try {
+      const h = await window.showSaveFilePicker({ suggestedName: fname, types: [{ description:"מסמך וורד", accept: { "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"] } }] });
+      const w = await h.createWritable(); await w.write(blob); await w.close();
+      log("נשמר: " + h.name, "o"); return;
+    } catch (e) { if (e && e.name === "AbortError") return; }
+  }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fname; a.rel = "noopener noreferrer";
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  log("הקובץ ירד לתיקיית ההורדות: " + fname, "o");
+}
+
+/* ---------- חיבור כפתורים ---------- */
+$("tabYt").onclick = () => setMode("yt");
+$("tabFile").onclick = () => setMode("file");
+$("btnSaveKey").onclick = async () => {
+  const k = $("apiKey").value.trim();
+  if (!/^[A-Za-z0-9_.\-]{20,300}$/.test(k)) { $("keyStatus").textContent = "המפתח לא נראה תקין."; $("keyStatus").className = "status err"; return; }
+  save("tm_key", k);
+  try { await loadModels(); } catch (e) { $("keyStatus").textContent = e.message; $("keyStatus").className = "status err"; }
+};
+$("btnSaveSettings").onclick = () => { readSettingsFromForm(); $("setStatus").textContent = "נשמר."; $("setStatus").className = "status ok"; setTimeout(() => $("setStatus").textContent = "", 2500); };
+$("modelMain").onchange = readSettingsFromForm;
+$("modelCheck").onchange = readSettingsFromForm;
+$("thinkMain").onchange = readSettingsFromForm;
+$("thinkCheck").onchange = readSettingsFromForm;
+$("btnGo").onclick = run;
+$("btnDocx").onclick = saveDocx;
+$("btnYid").onclick = async () => { if (!lastYiddish) { log("אין נוסח יידיש (הוא נוצר רק במצב 'שני שלבים').", "e"); return; } try { await navigator.clipboard.writeText(lastYiddish); log("נוסח היידיש הועתק.", "o"); } catch (e) { log("ההעתקה נכשלה.", "e"); } };
+$("btnCopy").onclick = async () => { try { await navigator.clipboard.writeText($("result").value); log("הטקסט הועתק.", "o"); } catch (e) { $("result").select(); document.execCommand("copy"); } };
+
+/* ---------- אתחול ---------- */
+loadSettings();
+const cached = load("tm_models", []);
+if (Array.isArray(cached)) { models = cached.filter(m => m && typeof m.name === "string").map(m => ({ name: clip(m.name, 120), label: clip(m.label, 120), outLimit: +m.outLimit || 8192 })); fillModelSelects(); }
+if (!getKey()) { $("settingsBox").open = true; log("ברוך הבא. פתח את 'הגדרות', הדבק את מפתח ה-API ולחץ 'שמור מפתח וטען מודלים'."); }
+else log("מוכן.");
+renderHistory();
+</script>
+</body>
+</html>
