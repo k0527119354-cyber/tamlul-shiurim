@@ -419,7 +419,7 @@ const TORAH_SCHEMA = {
 
 /* ---------- ספריא ---------- */
 function flatText(t) { return Array.isArray(t) ? t.map(flatText).join(' ') : typeof t === 'string' ? t : ''; }
-function cleanSource(s) { return s.replace(/<[^>]*>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\{[^}]*\}/g, ' ').replace(/\s+/g, ' ').trim(); }
+function cleanSource(s) { return s.replace(/־/g, ' ').replace(/<[^>]*>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\{[^}]*\}/g, ' ').replace(/\s+/g, ' ').trim(); }
 async function sefariaText(ref) {
   const r = await fetch('https://www.sefaria.org/api/v3/texts/' + encodeURIComponent(ref) + '?version=hebrew&return_format=text_only', { referrerPolicy: 'no-referrer' });
   if (!r.ok) throw new Error('not found');
