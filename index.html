@@ -81,17 +81,20 @@
 <section class="card">
   <h2>שיעור לתמלול</h2>
   <div class="tabs">
-    <button id="tabYt" class="on">קישור יוטיוב</button>
-    <button id="tabFile">קובץ מהמחשב</button>
+    <button id="tabYt" class="on">קישור</button>
+    <button id="tabFile">קבצים מהמחשב</button>
   </div>
   <div id="paneYt">
-    <label for="ytUrl">קישור לסרטון</label>
-    <input type="text" id="ytUrl" dir="ltr" placeholder="https://www.youtube.com/watch?v=...">
-    <div class="muted">רק סרטונים ציבוריים.</div>
+    <label for="ytUrl">קישור (יוטיוב, דרופבוקס, גוגל דרייב או קובץ ישיר). כמה קישורים – כל אחד בשורה</label>
+    <textarea id="ytUrl" dir="ltr" rows="3" placeholder="https://www.youtube.com/watch?v=..."></textarea>
+    <div class="muted">רק קישורים ציבוריים. כמה קישורים יחד יוצאים כקובץ ZIP של קובצי וורד.</div>
   </div>
   <div id="paneFile" class="hidden">
-    <label for="fileIn">קובץ שמע או וידאו</label>
-    <input type="file" id="fileIn" accept="audio/*,video/*">
+    <label for="fileIn">קובץ שמע או וידאו (אפשר לבחור כמה)</label>
+    <input type="file" id="fileIn" accept="audio/*,video/*" multiple>
+    <label for="dirIn">או תיקייה שלמה</label>
+    <input type="file" id="dirIn" webkitdirectory multiple>
+    <div class="muted">כמה קבצים יחד יוצאים כקובץ ZIP של קובצי וורד, ושם כל קובץ הוא שם השיעור.</div>
   </div>
   <label for="title">שם השיעור (לכותרת ולשם הקובץ)</label>
   <input type="text" id="title" placeholder="למשל: עיונים בבא מציעא דף כא – ייאוש">
@@ -661,94 +664,146 @@ function setMode(m){ mode = m; $("tabYt").classList.toggle("on", m === "yt"); $(
 function isYouTube(u){ try { const x = new URL(u); return /^https:$/.test(x.protocol) && /(^|\.)youtube\.com$|(^|\.)youtu\.be$/.test(x.hostname); } catch(e){ return false; } }
 function ytId(u){ try { const x = new URL(u); const id = /youtu\.be$/.test(x.hostname) ? x.pathname.slice(1) : (x.searchParams.get("v") || (x.pathname.match(/\/(?:live|shorts|embed)\/([\w-]{11})/) || [])[1]); return /^[\w-]{11}$/.test(id || "") ? id : ""; } catch(e){ return ""; } }
 
+function driveId(u){ const m = u.match(/\/d\/([\w-]{20,})/) || u.match(/[?&]id=([\w-]{20,})/); return m ? m[1] : ""; }
+function directLink(u){
+  let x; try { x = new URL(u); } catch(e){ return ""; }
+  if (x.protocol !== "https:") return "";
+  if (/(^|\.)dropbox\.com$/.test(x.hostname)) { x.searchParams.delete("dl"); x.searchParams.set("raw", "1"); return x.href; }
+  if (/(^|\.)drive\.google\.com$/.test(x.hostname)) { const id = driveId(u); return id ? "https://drive.usercontent.google.com/download?id=" + id + "&export=download&confirm=t" : ""; }
+  return x.href;
+}
+async function fetchLink(u){
+  const d = directLink(u); if (!d) throw new Error("קישור לא נתמך: " + u);
+  log("מוריד את הקובץ מהקישור...");
+  let r; try { r = await fetch(d, { referrerPolicy: "no-referrer" }); } catch(e){ throw new Error("האתר לא מאפשר להוריד את הקובץ מהדפדפן. הורד אותו ידנית והעלה כקובץ."); }
+  if (!r.ok) throw new Error("ההורדה נכשלה (" + r.status + "). ודא שהקישור ציבורי.");
+  const ct = (r.headers.get("content-type") || "").split(";")[0];
+  if (/text\/html/.test(ct)) throw new Error("הקישור מוביל לדף ולא לקובץ (אולי הקובץ גדול מדי או לא ציבורי). הורד אותו ידנית והעלה כקובץ.");
+  const blob = await r.blob();
+  let name = decodeURIComponent((new URL(d).pathname.split("/").pop() || "קובץ")).slice(0, 80);
+  const cd = r.headers.get("content-disposition") || ""; const cm = cd.match(/filename\*?=(?:UTF-8'')?"?([^";]+)/i); if (cm) { try { name = decodeURIComponent(cm[1]); } catch(e){} }
+  return new File([blob], name, { type: ct || blob.type || "audio/mpeg" });
+}
+function sourcesFromForm(){
+  if (mode === "yt") return $("ytUrl").value.split(/\s*\n\s*/).map(x => x.trim()).filter(Boolean).map(u => isYouTube(u) ? { kind:"yt", u } : { kind:"url", u });
+  const fs = [...$("fileIn").files, ...$("dirIn").files].filter(f => /^(audio|video)\//.test(f.type) || /\.(mp3|m4a|wav|ogg|opus|aac|flac|wma|mp4|webm|mkv|mov)$/i.test(f.name));
+  fs.sort((x, y) => (x.webkitRelativePath || x.name).localeCompare(y.webkitRelativePath || y.name, "he", { numeric:true }));
+  return fs.map(f => ({ kind:"file", f }));
+}
+function baseName(src, i){ const n = src.f ? src.f.name : (src.u || ""); return (n.replace(/\.[^.]+$/, "").replace(/[\\/:*?"<>|]+/g, " ").trim() || ("שיעור " + (i + 1))).slice(0, 90); }
+
+async function transcribeSrc(src, model, modelC, two, acc){
+  let mediaFn, dur = 0, split = true, pcm = null;
+  const withClip = (base) => (ch) => ch ? Object.assign({}, base, { video_metadata: Object.assign({}, base.video_metadata || {}, { start_offset: ch.start + "s", end_offset: (ch.start + ch.len + ch.tail) + "s" }) }) : base;
+  if (src.kind === "url") src = { kind:"file", f: await fetchLink(src.u) };
+  if (src.kind === "yt") {
+    lastVideo = ytId(src.u);
+    mediaFn = withClip({ file_data: { file_uri: src.u }, video_metadata: { fps: 0.1 } });
+  } else {
+    const f = src.f;
+    lastVideo = "";
+    dur = await mediaDuration(f);
+    if (/^video/.test(f.type)) { const m = await uploadFile(f); m.video_metadata = { fps: 0.1 }; mediaFn = withClip(m); }
+    else if ((/mpeg|mp3/.test(f.type) || /\.mp3$/i.test(f.name)) && dur > SEG + 60) {
+      mediaFn = (ch) => { if (!ch) return uploadFile(f); const a = Math.floor(f.size * ch.start / dur), b = Math.min(f.size, Math.ceil(f.size * (ch.start + ch.len + ch.tail) / dur));
+        return uploadFile(new File([f.slice(a, b, "audio/mpeg")], "part" + (ch.i + 1) + ".mp3", { type: "audio/mpeg" })); };
+    } else if (dur > SEG + 60 && (pcm = await decodeMono(f))) {
+      dur = pcm.length / 16000;
+      mediaFn = (ch) => { if (!ch) return uploadFile(f); const a = Math.floor(ch.start * 16000), b = Math.min(pcm.length, Math.ceil((ch.start + ch.len + ch.tail) * 16000));
+        return uploadFile(new File([wavBlob(pcm.subarray(a, b))], "part" + (ch.i + 1) + ".wav", { type: "audio/wav" })); };
+    } else { const m = await uploadFile(f); mediaFn = () => m; split = false; if (dur > SEG + 60) log("לא הצלחתי לפענח את הקובץ בדפדפן – מתמלל בבת אחת.", "e"); }
+  }
+  const results = []; let stop = false, whole = false;
+  const maxChunks = !split ? 1 : dur ? Math.max(1, Math.ceil((dur - 20) / SEG)) : 24;
+  for (let g = 0; g < maxChunks && !stop; g += 3) {
+    const idx = []; for (let i = g; i < Math.min(g + 3, maxChunks); i++) idx.push(i);
+    const out = await Promise.all(idx.map(i => {
+      const last = dur && i === maxChunks - 1;
+      const ch = !split || (dur && dur <= SEG + 60) ? null : { i, start: i * SEG, len: last ? Math.max(30, Math.ceil(dur - i * SEG)) : SEG, tail: last ? 0 : TAIL };
+      return doChunk(model, mediaFn, ch, acc, two).catch(e => ({ err: e }));
+    }));
+    for (let k = 0; k < out.length; k++) {
+      const r = out[k], i = idx[k];
+      if (r.err) {
+        if (r.err.clip && i === 0) { whole = true; stop = true; break; }
+        if (i > 0 && /\(400\)/.test(r.err.message)) { log("קטע " + (i + 1) + ": גוגל דחה – כנראה סוף ההקלטה.", "e"); stop = true; break; }
+        throw r.err;
+      }
+      if (isEmptyChunk(r.he)) { if (i > 0) { stop = true; break; } continue; }
+      results[i] = { he: shiftTimes(r.he, i * SEG), yid: shiftTimes(r.yid, i * SEG) };
+      log("קטע " + (i + 1) + " מוכן.", "o");
+    }
+    if (!dur && results.length && !stop) log("ממשיך לקטעים הבאים...");
+  }
+  if (whole) {
+    log("ג'מיני לא קיבל חלוקה לקטעים בקובץ הזה – מתמלל אותו בבת אחת.", "e");
+    const r = await doChunk(model, mediaFn, null, acc, two); results.length = 0; results.push(r);
+  }
+  let text = results.filter(Boolean).map(r => r.he.trim()).join("\n\n");
+  lastYiddish = results.filter(Boolean).map(r => (r.yid || "").trim()).join("\n\n");
+  if (!text) throw new Error("לא התקבל תמלול.");
+  log("התמלול הסתיים (" + text.length.toLocaleString("he-IL") + " תווים).", "o");
+  $("result").value = text;
+  if ($("optCheck").checked && text) {
+    const raw = await generate(modelC, [{ text: promptCheck(text) }], true, acc, "מאמת פסוקים ומקורות ומוסיף מראי מקומות", $("thinkCheck").value);
+    const r = applyCorrections(text, raw);
+    if (r.failed) log("לא הצלחתי לקרוא את רשימת התיקונים – נשאר התמלול בלי אימות.", "e");
+    else {
+      text = r.text; log("האימות הסתיים: " + r.ok + " תיקונים הוכנסו" + (r.bad ? ", " + r.bad + " לא נמצאו בטקסט ודולגו" : "") + ".", "o");
+      const sc = await sefariaCheck(text, r.applied);
+      text = sc.text;
+      if (sc.checked) log("בדיקה מול ספריא: " + sc.okN + " מראי מקומות אומתו, " + sc.badN + " סומנו [צ\"ע – לא אומת בספריא].", sc.badN ? "e" : "o");
+    }
+  }
+  return text;
+}
+
 async function run(){
   readSettingsFromForm();
   const model = $("modelMain").value, modelC = $("modelCheck").value || model;
   if (!getKey()) { log("חסר מפתח API. פתח את 'הגדרות'.", "e"); $("settingsBox").open = true; return; }
   if (!model) { log("לא נבחר מודל. לחץ 'שמור מפתח וטען מודלים'.", "e"); $("settingsBox").open = true; return; }
-  let mediaFn, dur = 0, split = true, pcm = null;
-  const title = $("title").value.trim() || "שיעור";
-  const two = $("optTwo").checked;
+  const srcs = sourcesFromForm();
+  if (!srcs.length) { log(mode === "yt" ? "לא הוזן קישור." : "לא נבחר קובץ.", "e"); return; }
+  const two = $("optTwo").checked, batch = srcs.length > 1;
   $("btnGo").disabled = true; const t0 = Date.now();
   timerId = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); $("timer").textContent = "זמן: " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }, 1000);
-  const acc = { inTok: 0, outTok: 0 };
+  const files = [], enc = new TextEncoder(); let total = 0, okN = 0;
   try {
-    const withClip = (base) => (ch) => ch ? Object.assign({}, base, { video_metadata: Object.assign({}, base.video_metadata || {}, { start_offset: ch.start + "s", end_offset: (ch.start + ch.len + ch.tail) + "s" }) }) : base;
-    if (mode === "yt") {
-      const u = $("ytUrl").value.trim();
-      if (!isYouTube(u)) throw new Error("זה לא נראה כמו קישור יוטיוב תקין.");
-      lastVideo = ytId(u);
-      mediaFn = withClip({ file_data: { file_uri: u }, video_metadata: { fps: 0.1 } });
-    } else {
-      const f = $("fileIn").files[0];
-      if (!f) throw new Error("לא נבחר קובץ.");
-      lastVideo = "";
-      dur = await mediaDuration(f);
-      if (/^video/.test(f.type)) { const m = await uploadFile(f); m.video_metadata = { fps: 0.1 }; mediaFn = withClip(m); }
-      else if ((/mpeg|mp3/.test(f.type) || /\.mp3$/i.test(f.name)) && dur > SEG + 60) {
-        // MP3 אפשר לחתוך לפי בתים – כל קטע עולה לגוגל בנפרד
-        mediaFn = (ch) => { if (!ch) return uploadFile(f); const a = Math.floor(f.size * ch.start / dur), b = Math.min(f.size, Math.ceil(f.size * (ch.start + ch.len + ch.tail) / dur));
-          return uploadFile(new File([f.slice(a, b, "audio/mpeg")], "part" + (ch.i + 1) + ".mp3", { type: "audio/mpeg" })); };
-      } else if (dur > SEG + 60 && (pcm = await decodeMono(f))) {
-        // שמע אחר (m4a, wav, ogg...): מפוענח בדפדפן, וכל קטע עולה כ-WAV מונו 16kHz
-        dur = pcm.length / 16000;
-        mediaFn = (ch) => { if (!ch) return uploadFile(f); const a = Math.floor(ch.start * 16000), b = Math.min(pcm.length, Math.ceil((ch.start + ch.len + ch.tail) * 16000));
-          return uploadFile(new File([wavBlob(pcm.subarray(a, b))], "part" + (ch.i + 1) + ".wav", { type: "audio/wav" })); };
-      } else { const m = await uploadFile(f); mediaFn = () => m; split = false; if (dur > SEG + 60) log("לא הצלחתי לפענח את הקובץ בדפדפן – מתמלל בבת אחת.", "e"); }
-    }
-    /* קטעים של 10 דקות, 3 במקביל. ביוטיוב האורך לא ידוע מראש – ממשיכים עד קטע ריק. */
-    const results = []; let stop = false, whole = false;
-    const maxChunks = !split ? 1 : dur ? Math.max(1, Math.ceil((dur - 20) / SEG)) : 24;
-    for (let g = 0; g < maxChunks && !stop; g += 3) {
-      const idx = []; for (let i = g; i < Math.min(g + 3, maxChunks); i++) idx.push(i);
-      const out = await Promise.all(idx.map(i => {
-        const last = dur && i === maxChunks - 1;
-        const ch = !split || (dur && dur <= SEG + 60) ? null : { i, start: i * SEG, len: last ? Math.max(30, Math.ceil(dur - i * SEG)) : SEG, tail: last ? 0 : TAIL };
-        return doChunk(model, mediaFn, ch, acc, two).catch(e => ({ err: e }));
-      }));
-      for (let k = 0; k < out.length; k++) {
-        const r = out[k], i = idx[k];
-        if (r.err) {
-          if (r.err.clip && i === 0) { whole = true; stop = true; break; }
-          if (i > 0 && /\(400\)/.test(r.err.message)) { log("קטע " + (i + 1) + ": גוגל דחה – כנראה סוף ההקלטה.", "e"); stop = true; break; }
-          throw r.err;
+    for (let i = 0; i < srcs.length; i++) {
+      const acc = { inTok: 0, outTok: 0 };
+      const title = batch ? baseName(srcs[i], i) : ($("title").value.trim() || "שיעור");
+      if (batch) log("— שיעור " + (i + 1) + " מתוך " + srcs.length + ": " + title, "o");
+      try {
+        const text = await transcribeSrc(srcs[i], model, modelC, two, acc);
+        const cost = costOf(acc); total += cost; okN++;
+        addHistory(title, model, cost);
+        if (batch) {
+          const bin = new Uint8Array(await buildDocx(title, text, lastVideo).arrayBuffer());
+          let nm = title + ".docx", n = 2; while (files.some(x => x.name === nm)) nm = title + " (" + (n++) + ").docx";
+          files.push({ name: nm, data: bin });
+          log("מוכן: " + title + " (₪" + cost.toFixed(2) + ")", "o");
+        } else {
+          $("result").value = text; lastModelText = text;
+          const q = (text.match(/\[\?\]/g) || []).length;
+          if (q) log("יש " + q + " מקומות מסומנים [?] – הם מרוכזים ב'רשימת הגהה' בסוף קובץ הוורד.", "e");
+          $("costNow").textContent = "עלות משוערת: ₪" + cost.toFixed(2) + "  (" + acc.inTok.toLocaleString() + " טוקנים בקלט, " + acc.outTok.toLocaleString() + " בפלט)";
         }
-        if (isEmptyChunk(r.he)) { if (i > 0) { stop = true; break; } continue; }
-        results[i] = { he: shiftTimes(r.he, i * SEG), yid: shiftTimes(r.yid, i * SEG) };
-        log("קטע " + (i + 1) + " מוכן.", "o");
-      }
-      if (!dur && results.length && !stop) log("ממשיך לקטעים הבאים...");
-    }
-    if (whole) {
-      log("ג'מיני לא קיבל חלוקה לקטעים בקובץ הזה – מתמלל אותו בבת אחת.", "e");
-      const r = await doChunk(model, mediaFn, null, acc, two); results.length = 0; results.push(r);
-    }
-    let text = results.filter(Boolean).map(r => r.he.trim()).join("\n\n");
-    lastYiddish = results.filter(Boolean).map(r => (r.yid || "").trim()).join("\n\n");
-    if (!text) throw new Error("לא התקבל תמלול.");
-    log("התמלול הסתיים (" + text.length.toLocaleString("he-IL") + " תווים).", "o");
-    $("result").value = text;
-    if ($("optCheck").checked && text) {
-      const raw = await generate(modelC, [{ text: promptCheck(text) }], true, acc, "מאמת פסוקים ומקורות ומוסיף מראי מקומות", $("thinkCheck").value);
-      const r = applyCorrections(text, raw);
-      if (r.failed) log("לא הצלחתי לקרוא את רשימת התיקונים – נשאר התמלול בלי אימות.", "e");
-      else {
-        text = r.text; log("האימות הסתיים: " + r.ok + " תיקונים הוכנסו" + (r.bad ? ", " + r.bad + " לא נמצאו בטקסט ודולגו" : "") + ".", "o");
-        const sc = await sefariaCheck(text, r.applied);
-        text = sc.text;
-        if (sc.checked) log("בדיקה מול ספריא: " + sc.okN + " מראי מקומות אומתו, " + sc.badN + " סומנו [צ\"ע – לא אומת בספריא].", sc.badN ? "e" : "o");
+      } catch (e) {
+        log((batch ? title + ": " : "") + (e && e.message ? e.message : String(e)), "e");
+        if (acc.inTok || acc.outTok) { const c = costOf(acc); total += c; addHistory(title + " (נכשל)", model, c); }
+        if (!batch) throw e;
       }
     }
-    $("result").value = text; lastModelText = text;
-    const q = (text.match(/\[\?\]/g) || []).length;
-    if (q) log("יש " + q + " מקומות מסומנים [?] – כדאי לבדוק רק אותם (הזמן בוורד מקשר לרגע הזה ביוטיוב).", "e");
-    const cost = costOf(acc);
-    $("costNow").textContent = "עלות משוערת: ₪" + cost.toFixed(2) + "  (" + acc.inTok.toLocaleString() + " טוקנים בקלט, " + acc.outTok.toLocaleString() + " בפלט)";
-    addHistory(title, model, cost);
-    log("סיום. עלות משוערת: ₪" + cost.toFixed(2), "o");
+    if (batch && files.length) {
+      const z = new Blob([zip(files)], { type: "application/zip" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(z); a.download = "תמלולים.zip"; a.rel = "noopener noreferrer";
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      $("costNow").textContent = "עלות משוערת לכל הקבצים: ₪" + total.toFixed(2);
+    }
+    log("סיום" + (batch ? " – " + okN + " מתוך " + srcs.length + " שיעורים, בקובץ ZIP אחד" : "") + ". עלות משוערת: ₪" + total.toFixed(2), "o");
   } catch (e) {
-    log(e && e.message ? e.message : String(e), "e");
-    if (acc.inTok || acc.outTok) addHistory(title + " (נכשל)", model, costOf(acc));
+    /* כבר נרשם ביומן */
   } finally {
     clearInterval(timerId); $("btnGo").disabled = false;
   }
@@ -788,7 +843,7 @@ function para(runs, o){ o = o || {};
   return "<w:p><w:pPr>" + (o.style ? '<w:pStyle w:val="' + o.style + '"/>' : "") + "<w:bidi/>" + (o.jc ? '<w:jc w:val="' + o.jc + '"/>' : "") + "</w:pPr>" + runs + "</w:p>"; }
 
 function buildDocx(title, text, vid){
-  const body = [], links = [];
+  const body = [], links = [], proof = []; let curTs = "";
   body.push(para(run_(title), { style:"Title", jc:"center" }));
   const blocks = text.replace(/\r/g, "").split(/\n\s*\n/);
   for (const blk of blocks) {
@@ -801,12 +856,23 @@ function buildDocx(title, text, vid){
       if (tm) {
         if (vid) { links.push("https://www.youtube.com/watch?v=" + vid + "&amp;t=" + tsSec(tm[1]) + "s"); runs += '<w:hyperlink r:id="rIdL' + links.length + '">' + run_("[" + tm[1] + "]", { color:"1F5F8B", sz:18, u:true }) + "</w:hyperlink>" + run_(" ", { sz:18 }); }
         else runs += run_("[" + tm[1] + "] ", { color:"808080", sz:18 });
-        rest = rest.slice(tm[0].length); }
+        curTs = tm[1]; rest = rest.slice(tm[0].length); }
+      const mk = /\[\?\]|צ"ע/g; let mm;
+      while ((mm = mk.exec(rest)) && proof.length < 200) proof.push({ ts: curTs, snip: (mm.index > 45 ? "…" : "") + rest.slice(Math.max(0, mm.index - 45), mm.index + 45).trim() + (mm.index + 45 < rest.length ? "…" : "") });
       const sm = rest.match(/^([^\s:]{1,15}(?:\s[^\s:]{1,15})?):\s+/);
       if (sm && /^(הרב|שואל|שואלת|תלמיד|מגיד השיעור|קול|משתתף)/.test(sm[1])) { runs += run_(sm[1] + ": ", { b:true }); rest = rest.slice(sm[0].length); }
       runs += run_(rest);
       body.push(para(runs, { jc:"both" }));
     }
+  }
+  if (proof.length) {
+    body.push(para(run_("רשימת הגהה – " + proof.length + " מקומות לבדיקה"), { style:"Heading1" }));
+    proof.forEach((p, i) => {
+      let r = run_((i + 1) + ". ", { b:true });
+      if (p.ts && vid) { links.push("https://www.youtube.com/watch?v=" + vid + "&amp;t=" + tsSec(p.ts) + "s"); r += '<w:hyperlink r:id="rIdL' + links.length + '">' + run_("[" + p.ts + "]", { color:"1F5F8B", sz:18, u:true }) + "</w:hyperlink>" + run_(" ", { sz:18 }); }
+      else if (p.ts) r += run_("[" + p.ts + "] ", { color:"808080", sz:18 });
+      body.push(para(r + run_(p.snip), {}));
+    });
   }
   const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
   const doc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ' + W + ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>'  + body.join("") +
