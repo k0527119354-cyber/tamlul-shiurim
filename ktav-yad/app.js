@@ -125,6 +125,8 @@ function sanitizeProject(p) {
 
 /* ---------- Gemini ---------- */
 const API = 'https://generativelanguage.googleapis.com/v1beta/';
+// מודלים שלא קוראים טקסט ותמונה (יצירת תמונות, דיבור, רובוטיקה וכד')
+const bad = /image|banana|tts|transcribe|robotics|computer-use|customtools|embedding|live|audio|veo|imagen/i;
 function modelPath(m) { return m.startsWith('models/') ? m : 'models/' + m; }
 function thinkingConfig(model, level) {
   if (/gemini-3/i.test(model)) return { thinkingLevel: level === 'high' ? 'high' : 'low' };
@@ -192,7 +194,6 @@ async function loadModels() {
     const data = await r.json();
     if (!r.ok) throw new Error(data?.error?.message || r.status);
     // רק מודלים שקוראים טקסט ותמונה (לא יצירת תמונות, דיבור, רובוטיקה וכד')
-    const bad = /image|banana|tts|transcribe|robotics|computer-use|customtools|embedding|live|audio|veo|imagen/i;
     const list = (data.models || []).filter((m) => (m.supportedGenerationMethods || []).includes('generateContent') && /gemini-\d/i.test(m.name) && !bad.test(m.name + ' ' + (m.displayName || '')))
       .map((m) => ({ id: String(m.name), label: String(m.displayName || m.name) }));
     const ver = (id) => { const v = /gemini-(\d+(?:\.\d+)?)/.exec(id); return v ? parseFloat(v[1]) : 0; };
@@ -519,6 +520,7 @@ async function processPage(page, idx, total) {
   renderPages(); scheduleSave();
 }
 async function runTorah(page, tag = '') {
+  if (!apiKey) { toast('חסר מפתח API – הדבק אותו בהגדרות וסמן "לזכור"'); switchTab('settings'); return; }
   const mT = settings.modelTorah || settings.modelRead;
   setStatus(tag + ': שכבה תורנית – ציטוטים, ראשי תיבות והצעות…');
   try {
@@ -533,7 +535,10 @@ async function runTorah(page, tag = '') {
     if (settings.optSefaria && t.quotes.length) { setStatus(tag + ': בודק ציטוטים מול ספריא…'); await verifyQuotes(t.quotes); }
     applySourceFixes(page, t);
     page.torah = t;
-  } catch (e) { page.torah = { error: clip(String(e.message || e), 300), quotes: [], abbreviations: [], conjectures: [] }; }
+  } catch (e) { // שומרים את התוצאות הקודמות אם היו
+    const prev = page.torah && Array.isArray(page.torah.quotes) ? page.torah : { quotes: [], abbreviations: [], conjectures: [] };
+    page.torah = { ...prev, error: clip(String(e.message || e), 300) };
+  }
 }
 // תיקון מובהק לפי פסוק או מקור מצוטט: מוחל מעצמו, ונשאר מסומן עם אפשרות ביטול
 function applySourceFixes(page, t) {
@@ -661,7 +666,7 @@ function renderPage(page, pi) {
   tw.addEventListener('toggle', () => { if (tw.open) drawOverlay(page, cv); });
   card.append(tw);
   if (page.torah?.error) card.append(el('div', { class: 'note c', text: 'השכבה התורנית נכשלה: ' + page.torah.error }));
-  if (page.torah && !page.torah.error) card.append(torahSummary(page));
+  if (page.torah && (page.torah.quotes.length || page.torah.conjectures.length || page.torah.abbreviations.length)) card.append(torahSummary(page));
   const lines = el('div', { class: 'lines' });
   page.lines.forEach((ln, li) => lines.append(renderLine(page, ln, li)));
   card.append(lines);
@@ -733,7 +738,7 @@ function renderLine(page, ln, li) {
   return row;
 }
 function lineNotes(page, ln, li, openEditor) {
-  const box = el('div', { class: 'notes' }); const t = page.torah; if (!t || t.error) return box;
+  const box = el('div', { class: 'notes' }); const t = page.torah; if (!t) return box;
   const n = li + 1;
   for (const q of t.quotes.filter((q) => q.line === n)) {
     const lab = { ok: el('span', { class: 'pill ok', text: 'תואם לספריא' }), partial: el('span', { class: 'pill mid', text: `תואם חלקית (${q.score}%)` }), miss: el('span', { class: 'pill bad', text: 'לא נמצא במקור שצוין' }), fail: el('span', { class: 'pill', text: 'ספריא לא החזירה טקסט' }), none: el('span', { class: 'pill', text: 'לא אומת' }), '': null }[q.check || ''];
@@ -851,7 +856,7 @@ function bindSettings() {
     if (settings.rememberKey) lsSet('htr.key', apiKey); else localStorage.removeItem('htr.key');
   });
   for (const id of ['modelRead', 'modelLine', 'modelTorah']) $(id).addEventListener('change', () => { settings[id] = $(id).value; lsSet('htr.settings', settings); });
-  const models = lsGet('htr.models', [], Array.isArray).filter((m) => m && typeof m.id === 'string' && typeof m.label === 'string').map((m) => ({ id: clip(m.id, 120), label: clip(m.label, 120) }));
+  const models = lsGet('htr.models', [], Array.isArray).filter((m) => m && typeof m.id === 'string' && typeof m.label === 'string').filter((m) => !bad.test(m.id + ' ' + m.label)).map((m) => ({ id: clip(m.id, 120), label: clip(m.label, 120) }));
   if (models.length) fillModels(models);
   $('loadModels').addEventListener('click', loadModels);
 }
