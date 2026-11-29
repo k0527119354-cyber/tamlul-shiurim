@@ -191,10 +191,14 @@ async function loadModels() {
     const r = await fetch(API + 'models?pageSize=300', { headers: { 'x-goog-api-key': apiKey }, referrerPolicy: 'strict-origin' });
     const data = await r.json();
     if (!r.ok) throw new Error(data?.error?.message || r.status);
-    const list = (data.models || []).filter((m) => (m.supportedGenerationMethods || []).includes('generateContent') && /gemini/i.test(m.name))
+    // רק מודלים שקוראים טקסט ותמונה (לא יצירת תמונות, דיבור, רובוטיקה וכד')
+    const bad = /image|banana|tts|transcribe|robotics|computer-use|customtools|embedding|live|audio|veo|imagen/i;
+    const list = (data.models || []).filter((m) => (m.supportedGenerationMethods || []).includes('generateContent') && /gemini-\d/i.test(m.name) && !bad.test(m.name + ' ' + (m.displayName || '')))
       .map((m) => ({ id: String(m.name), label: String(m.displayName || m.name) }));
-    const rank = (id) => (/gemini-3/.test(id) ? 0 : /2\.5/.test(id) ? 1 : 2) * 10 + (/pro/.test(id) ? 0 : /flash/.test(id) && !/lite/.test(id) ? 1 : 2) + (/preview|exp/.test(id) ? 0.5 : 0);
-    list.sort((a, b) => rank(a.id) - rank(b.id) || b.id.localeCompare(a.id));
+    const ver = (id) => { const v = /gemini-(\d+(?:\.\d+)?)/.exec(id); return v ? parseFloat(v[1]) : 0; };
+    const tier = (id) => (/pro/.test(id) ? 0 : /flash/.test(id) && !/lite/.test(id) ? 1 : 2);
+    const named = (id) => (/gemini-\d+(?:\.\d+)?-(pro|flash)/.test(id) ? 0 : 1); // שמות קוד ניסיוניים בסוף
+    list.sort((a, b) => named(a.id) - named(b.id) || tier(a.id) - tier(b.id) || ver(b.id) - ver(a.id) || b.id.localeCompare(a.id));
     lsSet('htr.models', list.slice(0, 80));
     fillModels(list);
     $('modelsState').textContent = list.length + ' מודלים נטענו';
