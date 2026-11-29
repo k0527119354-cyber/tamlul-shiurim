@@ -75,6 +75,11 @@
   <label for="glossary">מילון מונחים ושמות (שורה לכל מונח: "כך נשמע = כך נכתב")</label>
   <textarea id="glossary" rows="9"></textarea>
 
+  <label for="censorRules">כללי צנזורה – פרופיל א׳ (אפשר לערוך; נשמר רק במחשב הזה)</label>
+  <textarea id="censorRules" rows="9"></textarea>
+  <label for="censorMail">מייל להתרעות צנזורה</label>
+  <input type="text" id="censorMail" dir="ltr" placeholder="name@example.com">
+
   <div style="margin-top:10px"><button class="sec" id="btnSaveSettings">שמור הגדרות</button> <span id="setStatus" class="status"></span></div>
 </details>
 
@@ -102,6 +107,7 @@
     <label><input type="checkbox" id="optTime" checked> חותמות זמן</label>
     <label><input type="checkbox" id="optSpk" checked> הפרדה בין דוברים</label>
     <label><input type="checkbox" id="optCheck" checked> אימות פסוקים ומקורות + מראי מקומות</label>
+    <label>פרופיל לקוח (התרעת צנזורה): <select id="optCensor"><option value="">ללא</option><option value="p1">פרופיל א׳ – חרדי-ליטאי</option></select></label>
     <label><input type="checkbox" id="optTwo" checked> שני שלבים: קודם יידיש מדויק, אחר כך עברית (מדויק יותר, קצת יקר יותר)</label>
   </div>
   <div class="checks" style="margin-top:8px">
@@ -110,7 +116,7 @@
     <label><input type="radio" name="when" id="whenNow"> דחוף – מחיר מלא, מהיר יותר</label>
   </div>
   <div class="muted">"אפשר לחכות": גוגל מריץ בעדיפות נמוכה. אם אין מקום, התוכנה שולחת לתור הלילה של גוגל (גם הוא חצי מחיר) ומחכה – צריך להשאיר את הדף פתוח.</div>
-  <div style="margin-top:14px"><button class="big" id="btnGo">תמלל</button> <span id="timer" class="muted"></span></div>
+  <div style="margin-top:14px"><button class="big" id="btnGo">תמלל</button> <button class="sec hidden" id="btnCensorMail">שלח התרעת צנזורה במייל</button> <span id="timer" class="muted"></span></div>
 </section>
 
 <section class="card">
@@ -189,10 +195,11 @@ const DEFAULT_GLOSSARY = [
   "קצות החושן, נתיבות המשפט"
 ].join("\n");
 
+const DEFAULT_CENSOR = "פרופיל צנזורה חרדי-ליטאי (נלמד מהערות צנזור על ספרי הגות). קהל היעד: חרדי-ליטאי. המטרה היא להתריע, לא למחוק. לכל התרעה: הציטוט, למה זה בעייתי, והצעת ניסוח.\n\nרמה 1, חמור (בדיקה חובה לפני פרסום)\n1. אמירות שנשמעות כהקטנת סמכות התורה או חז\"ל:\n   - \"התורה מתאימה לכל דרך/לכל אדם\" בלי לסייג.\n   - \"גם בלי ציווי היינו הולכים בדרכים אלו מצד עצמן\".\n   - \"הכוונה עלולה לעקור את המצווה\".\n   - יצה\"ר כ\"משיכה טבעית\" ויצה\"ט כ\"לא רצון לטוב\".\n   - קבלת התורה \"מתוך התאמה לאדם\" לצד הציווי.\n2. אמירות שנשמעות כביקורת על גדולי ישראל, על עולם הישיבות או על המציאות החרדית:\n   - \"גדולי ישראל לא מדברים מורכב\".\n   - \"גם חז\"ל לא הצליחו לתקן\".\n   - \"מפעל חז\"ל מלאכה אנושית\".\n   - \"בלי סדר ותוכנית\".\n   - יחס לחזון איש או ליישוב החרדי כ\"נבנה לפי חוקי העולם החדש\".\n3. ציונות, מדינה, הצלחת החילוניות, השואה (\"מלחמת העולם השנייה\"), \"שחזרנו לארץ ישראל\", \"תורת יהדות הגלות\", ואקטיביזם כמו \"אין לנו זכות לחכות לקב\"ה\". כל אלה דורשים עידון דחוף.\n4. הזכרת חסידויות או זרמים (חב\"ד ועוד) באמירה בוטה. בגוף הטקסט: למחוק. בהערת שוליים: אולי נסבל, לפי שיקול דעת.\n5. פשט שמובא כדי לדחותו אבל \"נתפסו עליו\" בעבר. אם אין תועלת, להוריד, או לנסח מחדש בעזרת מקור תורני (למשל הגר\"ח).\n6. הגשמה או \"חולשה\" ביחס לקב\"ה. \"אהבה\" כלפי הקב\"ה כמונח מרכזי (הוא יוצא נגד זה בנחרצות). \"קשר\", \"שותפות\", \"מערכת יחסים\", \"אמון בה'\" במשמעות פסיכולוגית.\n\nרמה 2, ניסוח (להחליף)\n- לשון מודרנית-אקדמית. מילים לשרש: היסטוריה, תודעה, מגמה, היופי, התפתחות אישית, להזדהות, תכנית עבודה, מערכת היחסים, אמונה באדם, מורשת, אזרח, כפייה, תשוקה, התפעלות, מחווה, מעוצב, טרגדיה, \"דבריו אלו של ירמיהו\", \"האדם המאמין\", \"בעל ההגדה\" (מרגיז, במיוחד עם מחמאה), \"בחיי היהדות\" (צ\"ל: בתורה), \"במושג\" (צ\"ל: בדין/בפרשה), \"חקלאי\" (צ\"ל: טבעי), \"דברים מצערים\" (צ\"ל: דברים הרעים).\n- מושגים זרים בלי הסבר: הפיכה צבאית, המשטר הסובייטי, הפילוסופיה, אריסטו בשמו (עדיף \"היווני וההולכים בדרכו\"), \"חכמי אומות העולם ביטלו\" (לנסח \"טענו\", ולהעמיד את חכמי האמת כבלתי תלויים בהם).\n- יוונים או \"תפיסה יוונית\" כמקור: \"החלוקה הקדמונית\".\n- \"מעניין להזכיר\": צ\"ל \"חז\"ל דרשו\", או \"מבואר היטב בדברי רבנו\".\n- \"אצבע בעין\" (התבונה האנושית מול האמונה הפשוטה). לא לכתוב במפורש שבאים נגד \"אמונה פשוטה\".\n- הומור או אמירות בוטות (התאווה וכו'): למחוק, או לכל היותר הערת שוליים.\n\nרמה 3, סגנון תורני (המלצות)\n- מראי מקום בסגנון בית המדרש: קכ ע\"ב / קכ: (לא קכ, ב). מספור באותיות.\n- לא \"מחקריות מוגזמת\" (מכילתא דרשב\"י, סידור רע\"ג, גניזה) בלי צורך.\n- לא להסביר שיבוצים ומקורותיהם.\n- לא \"קריאה זו\", אלא \"הבנה זו\". \"שמעתי ממו\"ר...\" במקום הערה.\n- כותרות: בלי מושגים מעצבנים (\"רובד היסטורי\", \"התאמה לאדם\").\n- כשמביאים דרשה: לפתוח ב\"ידוע מה שדרשו חז\"ל\", ואחר כך \"בפשוטו של מקרא יש מקום...\". לא להקדים פשט לדרש.\n- מקור לכל טענה (\"מקור?\"). כשיש רש\"י מפורסם בנושא, להזכירו.\n\nכלל השיקול\n- להוריד משפט אחד לא תמיד עוזר. כשכל המהלך רגיש, לסמן את הקטע כולו.\n- \"לא משוכנע שיש מצווה לעצבן\": אם התועלת קטנה והסיכון קיים, להמליץ להוריד.\n- הכרעות סופיות בידי המחבר.\n";
 let models = [];           // [{name, label, outLimit}]
 let settings = {
   rate: 3.7, priceIn: 2, priceOut: 12,
-  glossary: DEFAULT_GLOSSARY, modelMain: "", modelCheck: ""
+  glossary: DEFAULT_GLOSSARY, modelMain: "", modelCheck: "", censorRules: DEFAULT_CENSOR, censorMail: ""
 };
 
 function getKey(){ return clip(load("tm_key", ""), 300).trim(); }
@@ -205,9 +212,12 @@ function loadSettings(){
   if (typeof s.glossary === "string") settings.glossary = clip(s.glossary, 20000);
   if (typeof s.modelMain === "string") settings.modelMain = clip(s.modelMain, 120);
   if (typeof s.modelCheck === "string") settings.modelCheck = clip(s.modelCheck, 120);
+  if (typeof s.censorRules === "string" && s.censorRules.trim()) settings.censorRules = clip(s.censorRules, 30000);
+  if (typeof s.censorMail === "string") settings.censorMail = clip(s.censorMail, 200);
   for (const k of ["thinkMain", "thinkCheck"]) if (["low","auto","high"].includes(s[k])) $(k).value = s[k];
   $("rate").value = settings.rate; $("priceIn").value = settings.priceIn; $("priceOut").value = settings.priceOut;
   $("glossary").value = settings.glossary;
+  $("censorRules").value = settings.censorRules; $("censorMail").value = settings.censorMail;
   if (getKey()) $("apiKey").value = getKey();
 }
 function readSettingsFromForm(){
@@ -216,6 +226,8 @@ function readSettingsFromForm(){
   settings.priceIn = n("priceIn", 2);
   settings.priceOut = n("priceOut", 12);
   settings.glossary = clip($("glossary").value, 20000);
+  settings.censorRules = clip($("censorRules").value, 30000) || DEFAULT_CENSOR;
+  settings.censorMail = clip($("censorMail").value.trim(), 200);
   settings.modelMain = $("modelMain").value || settings.modelMain;
   settings.modelCheck = $("modelCheck").value || settings.modelCheck;
   settings.thinkMain = $("thinkMain").value; settings.thinkCheck = $("thinkCheck").value;
@@ -397,6 +409,53 @@ function promptCheck(text){
     text
   ].join("\n");
 }
+function promptCensor(text, rules){
+  return [
+    "אתה צנזור של ספרים ושיעורים תורניים לקהל חרדי-ליטאי. לפניך תמלול של שיעור, ולפניו כללי הצנזורה של הלקוח, שנלמדו מהערות הצנזור שלו בעבר.",
+    "המשימה: להתריע על מקומות שעלולים לעורר בעיה. אל תתקן את הטקסט. אל תתריע על כל מילה – רק על מה שצנזור זהיר באמת היה מסמן. אם אין בעיות – החזר [].",
+    "החזר מערך JSON בלבד, בלי שום מילה לפניו או אחריו:",
+    "[{\"quote\": \"5–20 מילים מדויקות מהתמלול\", \"level\": 1, \"issue\": \"מה הבעיה, בשורה אחת\", \"fix\": \"הצעת ניסוח או 'להוריד'\"}]",
+    "level: 1 = חמור (חובה לבדוק לפני פרסום), 2 = ניסוח להחלפה, 3 = הערת סגנון. עד 40 פריטים, החמורים קודם.",
+    "",
+    "כללי הצנזורה:", rules, "",
+    "התמלול:", text
+  ].join("\n");
+}
+function parseCensor(raw, text){
+  let arr = null; try { const m = String(raw || "").match(/\[[\s\S]*\]/); arr = m ? JSON.parse(m[0]) : null; } catch(e){ arr = null; }
+  if (!Array.isArray(arr)) return null;
+  return arr.filter(x => x && typeof x.quote === "string" && x.quote.trim()).slice(0, 60).map(x => {
+    const q = clip(x.quote.trim(), 300), lv = [1,2,3].includes(+x.level) ? +x.level : 2;
+    let ts = ""; const i = text.indexOf(q.slice(0, 25));
+    if (i >= 0) { const before = text.slice(0, i); const all = before.match(/\[(\d{1,2}:\d{2}(?::\d{2})?)\]/g); if (all) ts = all[all.length - 1].slice(1, -1); }
+    return { quote: q, level: lv, issue: clip(String(x.issue || ""), 400), fix: clip(String(x.fix || ""), 400), ts };
+  }).sort((a, b) => a.level - b.level);
+}
+async function censorCheck(text, model, acc){
+  const prof = $("optCensor").value; if (!prof) return null;
+  const raw = await generate(model, [{ text: promptCensor(text, settings.censorRules || DEFAULT_CENSOR) }], false, acc, "בודק צנזורה לפי פרופיל הלקוח", $("thinkCheck").value);
+  const r = parseCensor(raw, text);
+  if (!r) { log("לא הצלחתי לקרוא את תוצאות בדיקת הצנזורה.", "e"); return null; }
+  const n1 = r.filter(x => x.level === 1).length;
+  log("בדיקת צנזורה: " + r.length + " התרעות" + (n1 ? " (" + n1 + " חמורות)" : "") + ".", r.length ? "e" : "o");
+  return r;
+}
+let lastCensor = null, censorReport = [];
+function censorMailto(){
+  const items = censorReport.filter(x => x.list && x.list.length);
+  if (!items.length) return;
+  const lines = ["שלום,", "", "בבדיקת הצנזורה האוטומטית נמצאו מקומות שכדאי לבדוק לפני פרסום:", ""];
+  for (const it of items) {
+    const n1 = it.list.filter(x => x.level === 1).length;
+    lines.push("• " + it.title + " – " + it.list.length + " התרעות" + (n1 ? " (" + n1 + " חמורות)" : ""));
+    it.list.filter(x => x.level === 1).slice(0, 5).forEach(x => lines.push("   " + (x.ts ? "[" + x.ts + "] " : "") + "\"" + x.quote + "\" – " + x.issue));
+  }
+  lines.push("", "הפירוט המלא נמצא בסוף קובץ הוורד של כל שיעור.", "", "ובקצה תבל מליהם – מערכת התמלול");
+  const subj = items.length === 1 ? "התרעת צנזורה: את השיעור \"" + items[0].title + "\" צריך לבדוק" : "התרעת צנזורה: " + items.length + " שיעורים צריכים בדיקה";
+  const body = lines.join("\n").slice(0, 1800);
+  const a = document.createElement("a"); a.href = "mailto:" + encodeURIComponent(settings.censorMail || "") + "?subject=" + encodeURIComponent(subj) + "&body=" + encodeURIComponent(body); a.rel = "noopener noreferrer"; a.click();
+}
+
 function applyCorrections(text, raw){
   let arr = null;
   try { const m = raw.match(/\[[\s\S]*\]/); arr = m ? JSON.parse(m[0]) : null; } catch(e){ arr = null; }
@@ -769,6 +828,7 @@ async function run(){
   $("btnGo").disabled = true; const t0 = Date.now();
   timerId = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); $("timer").textContent = "זמן: " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }, 1000);
   const files = [], enc = new TextEncoder(); let total = 0, okN = 0;
+  censorReport = []; lastCensor = null; $("btnCensorMail").classList.add("hidden");
   try {
     for (let i = 0; i < srcs.length; i++) {
       const acc = { inTok: 0, outTok: 0 };
@@ -776,10 +836,12 @@ async function run(){
       if (batch) log("— שיעור " + (i + 1) + " מתוך " + srcs.length + ": " + title, "o");
       try {
         const text = await transcribeSrc(srcs[i], model, modelC, two, acc);
+        lastCensor = await censorCheck(text, modelC, acc).catch(e => { log("בדיקת הצנזורה נכשלה: " + (e && e.message || e), "e"); return null; });
+        if (lastCensor) censorReport.push({ title, list: lastCensor });
         const cost = costOf(acc); total += cost; okN++;
         addHistory(title, model, cost);
         if (batch) {
-          const bin = new Uint8Array(await buildDocx(title, text, lastVideo).arrayBuffer());
+          const bin = new Uint8Array(await buildDocx(title, text, lastVideo, lastCensor).arrayBuffer());
           let nm = title + ".docx", n = 2; while (files.some(x => x.name === nm)) nm = title + " (" + (n++) + ").docx";
           files.push({ name: nm, data: bin });
           log("מוכן: " + title + " (₪" + cost.toFixed(2) + ")", "o");
@@ -801,6 +863,7 @@ async function run(){
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
       $("costNow").textContent = "עלות משוערת לכל הקבצים: ₪" + total.toFixed(2);
     }
+    if (censorReport.some(x => x.list.length)) { $("btnCensorMail").classList.remove("hidden"); log("יש התרעות צנזורה – לחץ 'שלח התרעת צנזורה במייל'.", "e"); }
     log("סיום" + (batch ? " – " + okN + " מתוך " + srcs.length + " שיעורים, בקובץ ZIP אחד" : "") + ". עלות משוערת: ₪" + total.toFixed(2), "o");
   } catch (e) {
     /* כבר נרשם ביומן */
@@ -842,7 +905,7 @@ function run_(text, o){ o = o || {};
 function para(runs, o){ o = o || {};
   return "<w:p><w:pPr>" + (o.style ? '<w:pStyle w:val="' + o.style + '"/>' : "") + "<w:bidi/>" + (o.jc ? '<w:jc w:val="' + o.jc + '"/>' : "") + "</w:pPr>" + runs + "</w:p>"; }
 
-function buildDocx(title, text, vid){
+function buildDocx(title, text, vid, censor){
   const body = [], links = [], proof = []; let curTs = "";
   body.push(para(run_(title), { style:"Title", jc:"center" }));
   const blocks = text.replace(/\r/g, "").split(/\n\s*\n/);
@@ -864,6 +927,17 @@ function buildDocx(title, text, vid){
       runs += run_(rest);
       body.push(para(runs, { jc:"both" }));
     }
+  }
+  if (censor && censor.length) {
+    body.push(para(run_("התרעות צנזורה – " + censor.length + " מקומות לבדיקה"), { style:"Heading1" }));
+    const LV = { 1:"חמור", 2:"ניסוח", 3:"סגנון" };
+    censor.forEach((c, i) => {
+      let r = run_((i + 1) + ". [" + LV[c.level] + "] ", { b:true, color: c.level === 1 ? "C00000" : "000000" });
+      if (c.ts && vid) { links.push("https://www.youtube.com/watch?v=" + vid + "&amp;t=" + tsSec(c.ts) + "s"); r += '<w:hyperlink r:id="rIdL' + links.length + '">' + run_("[" + c.ts + "]", { color:"1F5F8B", sz:18, u:true }) + "</w:hyperlink>" + run_(" ", { sz:18 }); }
+      else if (c.ts) r += run_("[" + c.ts + "] ", { color:"808080", sz:18 });
+      body.push(para(r + run_("\u201C" + c.quote + "\u201D"), {}));
+      body.push(para(run_("הבעיה: " + c.issue + (c.fix ? "   |   הצעה: " + c.fix : ""), { sz:20 }), {}));
+    });
   }
   if (proof.length) {
     body.push(para(run_("רשימת הגהה – " + proof.length + " מקומות לבדיקה"), { style:"Heading1" }));
@@ -904,7 +978,7 @@ async function saveDocx(){
   const title = $("title").value.trim() || "שיעור";
   const learned = addToGlossary(learnFromEdits(lastModelText, text));
   if (learned.length) { log("נלמד מהתיקונים שלך ונוסף למילון: " + learned.join(" | "), "o"); lastModelText = text; }
-  const blob = buildDocx(title, text, lastVideo);
+  const blob = buildDocx(title, text, lastVideo, lastCensor);
   const fname = title.replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 100) + ".docx";
   if (window.showSaveFilePicker) {
     try {
@@ -933,6 +1007,7 @@ $("modelCheck").onchange = readSettingsFromForm;
 $("thinkMain").onchange = readSettingsFromForm;
 $("thinkCheck").onchange = readSettingsFromForm;
 $("btnGo").onclick = run;
+$("btnCensorMail").onclick = censorMailto;
 $("btnDocx").onclick = saveDocx;
 $("btnYid").onclick = async () => { if (!lastYiddish) { log("אין נוסח יידיש (הוא נוצר רק במצב 'שני שלבים').", "e"); return; } try { await navigator.clipboard.writeText(lastYiddish); log("נוסח היידיש הועתק.", "o"); } catch (e) { log("ההעתקה נכשלה.", "e"); } };
 $("btnCopy").onclick = async () => { try { await navigator.clipboard.writeText($("result").value); log("הטקסט הועתק.", "o"); } catch (e) { $("result").select(); document.execCommand("copy"); } };
