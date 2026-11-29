@@ -51,6 +51,10 @@
 
 <details class="card" id="settingsBox">
   <summary>הגדרות (פעם אחת)</summary>
+  <label for="famPass">כניסה משפחתית (בלי מפתח)</label>
+  <input type="password" id="famPass" autocomplete="off" placeholder="הסיסמה המשפחתית שקיבלת מדב">
+  <div style="margin-top:8px"><button class="sec" id="btnFam">כניסה</button> <span id="famStatus" class="status"></span></div>
+  <div class="muted" style="margin:6px 0 14px">מי שיש לו מפתח משלו יכול להדביק אותו למטה במקום זה.</div>
   <label for="apiKey">מפתח API של ג'מיני</label>
   <input type="password" id="apiKey" autocomplete="off" placeholder="הדבק כאן את המפתח">
   <div class="muted">המפתח נשמר רק בדפדפן הזה במחשב שלך. הוא לא נשמר בקובץ.</div>
@@ -203,6 +207,37 @@ let settings = {
 };
 
 function getKey(){ return clip(load("tm_key", ""), 300).trim(); }
+const PROXY = "https://tamlul-family-dk.netlify.app";
+function getFam(){ return clip(load("tm_fam", ""), 200); }
+function famMode(){ return !getKey() && !!getFam(); }
+function canRun(){ return !!getKey() || !!getFam(); }
+async function famCall(ep, payload, method){
+  const r = await fetch(PROXY + ep, method === "GET" ? { headers:{ "x-family-pass": getFam() } }
+    : { method:"POST", headers:{ "content-type":"application/json", "x-family-pass": getFam() }, body: JSON.stringify(payload) });
+  const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch(e){}
+  if (!r.ok) throw new Error("שגיאה (" + r.status + "): " + (j && j.error && j.error.message ? j.error.message : txt.slice(0, 300)));
+  return j;
+}
+async function famApi(path, o){
+  let body; try { body = o.body ? JSON.parse(o.body) : undefined; } catch(e){ body = undefined; }
+  if (!/:generateContent$/.test(path)) {
+    const r = await fetch(PROXY + "/api/g", { method:"POST", headers:{ "content-type":"application/json", "x-family-pass": getFam() }, body: JSON.stringify({ path, method: o.method, body }) });
+    const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch(e){}
+    if (!r.ok) throw new Error("שגיאה מגוגל (" + r.status + "): " + (j && j.error && j.error.message ? j.error.message : txt.slice(0, 300)));
+    return j;
+  }
+  const { id } = await famCall("/api/submit", { path, body });
+  for (let i = 0; i < 400; i++) {
+    await sleep(i < 6 ? 5000 : 10000);
+    const r = await famCall("/api/result?id=" + encodeURIComponent(id), null, "GET");
+    if (r.status === "missing") throw new Error("העבודה אבדה בשרת.");
+    if (r.status !== "done") continue;
+    let j = null; try { j = JSON.parse(r.text); } catch(e){}
+    if (r.code < 200 || r.code >= 300) throw new Error("שגיאה מגוגל (" + r.code + "): " + (j && j.error && j.error.message ? j.error.message : String(r.text).slice(0, 300)));
+    return j;
+  }
+  throw new Error("העבודה לא הסתיימה בזמן.");
+}
 
 function loadSettings(){
   const s = load("tm_settings", {});
@@ -241,6 +276,7 @@ function log(msg, cls){ const d = document.createElement("div"); if (cls) d.clas
 /* ---------- מודלים ---------- */
 async function api(path, opts){
   const key = getKey();
+  if (!key && getFam()) return famApi(path, Object.assign({ method:"GET" }, opts || {}));
   if (!key) throw new Error("חסר מפתח API. פתח את 'הגדרות' והדבק את המפתח.");
   const o = Object.assign({ method:"GET", headers:{} }, opts || {});
   o.headers = Object.assign({ "x-goog-api-key": key }, o.headers);
@@ -581,12 +617,16 @@ async function uploadFile(file){
   const key = getKey();
   const mime = file.type || "audio/mpeg";
   log("מעלה את הקובץ לגוגל (" + (file.size / 1048576).toFixed(1) + " MB)...");
+  let url;
+  if (!key && getFam()) url = (await famCall("/api/upload", { size: file.size, mime, name: file.name })).url;
+  else {
   const r1 = await fetch(API + "/upload/v1beta/files", { method:"POST", headers:{
       "x-goog-api-key": key, "X-Goog-Upload-Protocol":"resumable", "X-Goog-Upload-Command":"start",
       "X-Goog-Upload-Header-Content-Length": String(file.size), "X-Goog-Upload-Header-Content-Type": mime,
       "Content-Type":"application/json" }, body: JSON.stringify({ file: { display_name: clip(file.name, 100) } }) });
   if (!r1.ok) throw new Error("פתיחת העלאה נכשלה (" + r1.status + "): " + (await r1.text()).slice(0, 300));
-  const url = r1.headers.get("x-goog-upload-url");
+  url = r1.headers.get("x-goog-upload-url");
+  }
   if (!url) throw new Error("גוגל לא החזיר כתובת העלאה.");
   const r2 = await fetch(url, { method:"POST", headers:{ "X-Goog-Upload-Offset":"0", "X-Goog-Upload-Command":"upload, finalize" }, body: file });
   if (!r2.ok) throw new Error("ההעלאה נכשלה (" + r2.status + "): " + (await r2.text()).slice(0, 300));
@@ -820,7 +860,7 @@ async function transcribeSrc(src, model, modelC, two, acc){
 async function run(){
   readSettingsFromForm();
   const model = $("modelMain").value, modelC = $("modelCheck").value || model;
-  if (!getKey()) { log("חסר מפתח API. פתח את 'הגדרות'.", "e"); $("settingsBox").open = true; return; }
+  if (!canRun()) { log("חסר מפתח API או סיסמה משפחתית. פתח את 'הגדרות'.", "e"); $("settingsBox").open = true; return; }
   if (!model) { log("לא נבחר מודל. לחץ 'שמור מפתח וטען מודלים'.", "e"); $("settingsBox").open = true; return; }
   const srcs = sourcesFromForm();
   if (!srcs.length) { log(mode === "yt" ? "לא הוזן קישור." : "לא נבחר קובץ.", "e"); return; }
@@ -1001,6 +1041,14 @@ $("btnSaveKey").onclick = async () => {
   save("tm_key", k);
   try { await loadModels(); } catch (e) { $("keyStatus").textContent = e.message; $("keyStatus").className = "status err"; }
 };
+$("btnFam").onclick = async () => {
+  const p = $("famPass").value.trim();
+  if (p.length < 6) { $("famStatus").textContent = "הסיסמה קצרה מדי."; $("famStatus").className = "status err"; return; }
+  save("tm_fam", p); save("tm_key", "");
+  $("famStatus").textContent = "מתחבר..."; $("famStatus").className = "status";
+  try { await loadModels(); $("famStatus").textContent = "מחובר."; $("famStatus").className = "status ok"; }
+  catch (e) { save("tm_fam", ""); $("famStatus").textContent = /401/.test(e.message) ? "הסיסמה שגויה." : e.message; $("famStatus").className = "status err"; }
+};
 $("btnSaveSettings").onclick = () => { readSettingsFromForm(); $("setStatus").textContent = "נשמר."; $("setStatus").className = "status ok"; setTimeout(() => $("setStatus").textContent = "", 2500); };
 $("modelMain").onchange = readSettingsFromForm;
 $("modelCheck").onchange = readSettingsFromForm;
@@ -1016,7 +1064,7 @@ $("btnCopy").onclick = async () => { try { await navigator.clipboard.writeText($
 loadSettings();
 const cached = load("tm_models", []);
 if (Array.isArray(cached)) { models = cached.filter(m => m && typeof m.name === "string").map(m => ({ name: clip(m.name, 120), label: clip(m.label, 120), outLimit: +m.outLimit || 8192 })); fillModelSelects(); }
-if (!getKey()) { $("settingsBox").open = true; log("ברוך הבא. פתח את 'הגדרות', הדבק את מפתח ה-API ולחץ 'שמור מפתח וטען מודלים'."); }
+if (!canRun()) { $("settingsBox").open = true; log("ברוך הבא. פתח את 'הגדרות' והקלד את הסיסמה המשפחתית (או הדבק מפתח API משלך)."); }
 else log("מוכן.");
 renderHistory();
 </script>
