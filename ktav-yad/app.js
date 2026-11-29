@@ -47,7 +47,7 @@ function lsGet(key, fallback, validate) {
 function lsSet(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) { toast('האחסון המקומי מלא'); } }
 
 const DEFAULT_SETTINGS = {
-  modelRead: '', modelTorah: '', optLine: true, optAdj: true, optTorah: true, optSefaria: true,
+  modelRead: '', modelLine: '', modelTorah: '', optLine: true, optAdj: true, optTorah: true, optSefaria: true,
   temp: 0, thinkRead: 'low', thinkTorah: 'high', conc: 4, priceIn: 2, priceOut: 12, usdIls: 3.7, rememberKey: false,
 };
 function loadSettings() {
@@ -205,11 +205,13 @@ async function loadModels() {
   } catch (e) { $('modelsState').textContent = 'הטעינה נכשלה: ' + clip(String(e.message || e), 200); }
 }
 function fillModels(list) {
-  for (const [selId, key] of [['modelRead', 'modelRead'], ['modelTorah', 'modelTorah']]) {
-    const sel = $(selId); sel.textContent = '';
+  const flash = list.find((m) => /flash/.test(m.id) && !/lite/.test(m.id)) || list[0];
+  for (const key of ['modelRead', 'modelLine', 'modelTorah']) {
+    const sel = $(key); sel.textContent = '';
     for (const m of list) sel.append(el('option', { value: m.id, text: m.label + ' (' + m.id.replace('models/', '') + ')' }));
+    const def = key === 'modelLine' ? flash : list[0];
     if (settings[key] && list.some((m) => m.id === settings[key])) sel.value = settings[key];
-    else if (list.length) { sel.value = list[0].id; settings[key] = list[0].id; }
+    else if (def) { sel.value = def.id; settings[key] = def.id; }
   }
   lsSet('htr.settings', settings);
 }
@@ -376,7 +378,7 @@ ${contextBlock()}`;
 function linePrompt() {
   return `The image is a crop from a handwritten Hebrew rabbinic manuscript. Transcribe ONLY the single line of writing that runs through the vertical centre of the image. Ignore parts of other lines cut at the top or bottom edge.
 ${RULES}
-Output only the transcription of that one line – no explanations, no quotation marks.
+Return JSON {"text": "..."} with the transcription of that one line only – no explanations, no reasoning.
 
 ${contextBlock()}`;
 }
@@ -386,7 +388,7 @@ A: ${a}
 B: ${b}
 Look closely at the ink word by word, especially where they differ. Output the exact transcription of that line – it may agree with A, with B, or with neither.
 ${RULES}
-Output only the line.
+Return JSON {"text": "..."} with the line only – no explanations.
 
 ${contextBlock()}`;
 }
@@ -395,12 +397,13 @@ function torahPrompt(lines) {
 Tasks:
 1. quotes: every quotation or close paraphrase of Tanakh, Mishna, Talmud, Midrash, Rashi or other Rishonim/Acharonim. Give line (the line number where it starts), as_written (exact words as they appear in the transcription, may span lines – join them with a space), source_he (the reference in Hebrew, e.g. בראשית כח, י), and sefaria_ref (the exact English reference as used on Sefaria, e.g. "Genesis 28:10", "Berakhot 5a", "Rashi on Genesis 28:10:1"; empty if unsure).
 2. abbreviations: every abbreviation/acronym (ראשי תיבות, קיצורים) with its most likely expansion in this context and confidence (high/medium/low).
-3. conjectures: places where the transcribed text seems to be a misreading given the context (a word that makes no sense, a quotation that differs from its source in a way that looks like a reading error, a broken sentence). Give line, written (the words as transcribed), suggestion (what probably stands there), and reason (one short Hebrew sentence). Only propose when there is a real reason. Do NOT propose stylistic or grammatical improvements – only possible misreadings.
+3. conjectures: places where the transcribed text seems to be a misreading given the context (a word that makes no sense, a quotation that differs from its source in a way that looks like a reading error, a broken sentence). Give line, written (the words as transcribed), suggestion (what probably stands there), reason (one short Hebrew sentence), basis and confidence. basis = "source" when the writer is clearly quoting or closely citing a specific verse / Chazal / Rishon and the transcribed words deviate from that source's wording in a way that looks like a reading error (the suggestion restores the source wording); otherwise basis = "context". confidence = "high" only when you are sure. Only propose when there is a real reason. Do NOT propose stylistic or grammatical improvements – only possible misreadings.
 Write source_he, expansion and reason in Hebrew.
 
 ${project.context.trim() ? 'What this document is about: ' + project.context.trim() + '\n\n' : ''}Transcription:
 ${lines.map((l, i) => `${i + 1}: ${l}`).join('\n')}`;
 }
+const TEXT_SCHEMA = { type: 'OBJECT', properties: { text: { type: 'STRING' } }, required: ['text'] };
 const PAGE_SCHEMA = {
   type: 'OBJECT', properties: {
     lines: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
@@ -413,7 +416,7 @@ const TORAH_SCHEMA = {
   type: 'OBJECT', properties: {
     quotes: { type: 'ARRAY', items: { type: 'OBJECT', properties: { line: { type: 'INTEGER' }, as_written: { type: 'STRING' }, source_he: { type: 'STRING' }, sefaria_ref: { type: 'STRING' } }, required: ['line', 'as_written', 'source_he'] } },
     abbreviations: { type: 'ARRAY', items: { type: 'OBJECT', properties: { line: { type: 'INTEGER' }, abbr: { type: 'STRING' }, expansion: { type: 'STRING' }, confidence: { type: 'STRING', enum: ['high', 'medium', 'low'] } }, required: ['line', 'abbr', 'expansion'] } },
-    conjectures: { type: 'ARRAY', items: { type: 'OBJECT', properties: { line: { type: 'INTEGER' }, written: { type: 'STRING' }, suggestion: { type: 'STRING' }, reason: { type: 'STRING' } }, required: ['line', 'written', 'suggestion', 'reason'] } },
+    conjectures: { type: 'ARRAY', items: { type: 'OBJECT', properties: { line: { type: 'INTEGER' }, written: { type: 'STRING' }, suggestion: { type: 'STRING' }, reason: { type: 'STRING' }, basis: { type: 'STRING', enum: ['source', 'context'] }, confidence: { type: 'STRING', enum: ['high', 'medium', 'low'] } }, required: ['line', 'written', 'suggestion', 'reason', 'basis', 'confidence'] } },
   }, required: ['quotes', 'abbreviations', 'conjectures'],
 };
 
@@ -483,8 +486,8 @@ async function processPage(page, idx, total) {
       await pool(page.lines, settings.conc, async (ln) => {
         const crop = await cropLine(page, ln.box);
         try {
-          const r = await gemini(mR, [{ text: linePrompt() }, { inlineData: { mimeType: 'image/jpeg', data: b64(crop) } }], { temperature: settings.temp, think: settings.thinkRead, image: true, what: 'קריאת שורה' });
-          ln.b = clip(r.text.replace(/^["'״]|["'״]$/g, '').split('\n')[0].trim(), 2000);
+          const r = await gemini(settings.modelLine || mR, [{ text: linePrompt() }, { inlineData: { mimeType: 'image/jpeg', data: b64(crop) } }], { json: TEXT_SCHEMA, temperature: settings.temp, think: 'low', image: true, what: 'קריאת שורה' });
+          ln.b = clip(String(r.data?.text || '').split('\n')[0].trim(), 2000);
           if (loopSuspect(ln.b)) ln.flags.push('חשד שהמודל חזר על עצמו (קריאה ב)');
         } catch (e) { ln.flags.push('קריאה ב נכשלה'); }
         done++; setStatus(`${tag}: קריאה ב – שורה ${done} מתוך ${page.lines.length}`); setProg(base + step * (0.1 + 0.45 * done / page.lines.length));
@@ -496,8 +499,8 @@ async function processPage(page, idx, total) {
         await pool(disputed, settings.conc, async (ln) => {
           const crop = await cropLine(page, ln.box);
           try {
-            const r = await gemini(mR, [{ text: adjPrompt(ln.a, ln.b) }, { inlineData: { mimeType: 'image/jpeg', data: b64(crop) } }], { temperature: settings.temp, think: settings.thinkRead, image: true, what: 'הכרעה' });
-            ln.adj = clip(r.text.split('\n')[0].trim(), 2000);
+            const r = await gemini(mR, [{ text: adjPrompt(ln.a, ln.b) }, { inlineData: { mimeType: 'image/jpeg', data: b64(crop) } }], { json: TEXT_SCHEMA, temperature: settings.temp, think: settings.thinkRead, image: true, what: 'הכרעה' });
+            ln.adj = clip(String(r.data?.text || '').split('\n')[0].trim(), 2000);
             if (ln.adj && !loopSuspect(ln.adj)) { ln.proposed = ln.adj; ln.unc = uncertainIdx(ln.proposed, [ln.a, ln.b]); }
           } catch { ln.flags.push('ההכרעה נכשלה'); }
           d2++; setStatus(`${tag}: הכרעה – ${d2} מתוך ${disputed.length} שורות חלוקות`); setProg(base + step * (0.55 + 0.25 * d2 / Math.max(1, disputed.length)));
@@ -525,11 +528,23 @@ async function runTorah(page, tag = '') {
     const t = {
       quotes: (r.data.quotes || []).filter((q) => okLine(q.line) && typeof q.as_written === 'string').slice(0, 80).map((q) => ({ line: q.line, as_written: clip(q.as_written, 600), source_he: clip(q.source_he || '', 120), sefaria_ref: clip(q.sefaria_ref || '', 120), check: '' })),
       abbreviations: (r.data.abbreviations || []).filter((a) => okLine(a.line) && typeof a.abbr === 'string').slice(0, 150).map((a) => ({ line: a.line, abbr: clip(a.abbr, 40), expansion: clip(a.expansion || '', 200), confidence: ['high', 'medium', 'low'].includes(a.confidence) ? a.confidence : 'medium' })),
-      conjectures: (r.data.conjectures || []).filter((c) => okLine(c.line) && typeof c.written === 'string').slice(0, 80).map((c) => ({ line: c.line, written: clip(c.written, 200), suggestion: clip(c.suggestion || '', 200), reason: clip(c.reason || '', 300) })),
+      conjectures: (r.data.conjectures || []).filter((c) => okLine(c.line) && typeof c.written === 'string').slice(0, 80).map((c) => ({ line: c.line, written: clip(c.written, 200), suggestion: clip(c.suggestion || '', 200), reason: clip(c.reason || '', 300), basis: c.basis === 'source' ? 'source' : 'context', confidence: ['high', 'medium', 'low'].includes(c.confidence) ? c.confidence : 'medium', applied: false })),
     };
     if (settings.optSefaria && t.quotes.length) { setStatus(tag + ': בודק ציטוטים מול ספריא…'); await verifyQuotes(t.quotes); }
+    applySourceFixes(page, t);
     page.torah = t;
   } catch (e) { page.torah = { error: clip(String(e.message || e), 300), quotes: [], abbreviations: [], conjectures: [] }; }
+}
+// תיקון מובהק לפי פסוק או מקור מצוטט: מוחל מעצמו, ונשאר מסומן עם אפשרות ביטול
+function applySourceFixes(page, t) {
+  for (const c of t.conjectures) {
+    if (c.basis !== 'source' || c.confidence !== 'high' || !c.written || !c.suggestion) continue;
+    const ln = page.lines[c.line - 1];
+    if (!ln || ln.final != null || !ln.proposed.includes(c.written)) continue;
+    ln.proposed = ln.proposed.replace(c.written, c.suggestion);
+    ln.unc = uncertainIdx(ln.proposed, [ln.a, ln.b]);
+    c.applied = true;
+  }
 }
 async function runPages(pages) {
   if (running) return;
@@ -666,7 +681,7 @@ function torahSummary(page) {
   const t = page.torah;
   const okq = t.quotes.filter((q) => q.check === 'ok').length, badq = t.quotes.filter((q) => q.check === 'partial' || q.check === 'miss').length;
   return el('div', { class: 'hint', style: 'margin:6px 0 10px' },
-    `שכבה תורנית: ${t.quotes.length} ציטוטים (${okq} תואמים לספריא, ${badq} עם הבדלים), ${t.abbreviations.length} ראשי תיבות, ${t.conjectures.length} הצעות מסברא. ההערות מופיעות מתחת לכל שורה.`);
+    `שכבה תורנית: ${t.quotes.length} ציטוטים (${okq} תואמים לספריא, ${badq} עם הבדלים), ${t.abbreviations.length} ראשי תיבות, ${t.conjectures.filter((c) => c.applied).length} תיקונים לפי המקור שהוחלו, ${t.conjectures.filter((c) => !c.applied).length} הצעות מסברא. ההערות מופיעות מתחת לכל שורה.`);
 }
 function renderLine(page, ln, li) {
   const row = el('div', { class: 'ln' + (ln.confirmed || ln.final != null ? ' done' : '') });
@@ -729,6 +744,11 @@ function lineNotes(page, ln, li, openEditor) {
   const ab = t.abbreviations.filter((a) => a.line === n);
   if (ab.length) box.append(el('div', { class: 'note a' }, 'ראשי תיבות: ', ab.map((a, i) => [i ? ' · ' : '', el('b', { text: a.abbr }), ' = ', a.expansion, a.confidence === 'low' ? ' (?)' : ''])));
   for (const c of t.conjectures.filter((c) => c.line === n)) {
+    if (c.applied) {
+      box.append(el('div', { class: 'note q' }, 'תוקן לפי המקור: ', el('b', { text: c.written }), ' ← ', el('b', { text: c.suggestion }), ' – ', c.reason, ' ',
+        el('button', { class: 'btn alt sm', text: 'בטל את התיקון', onclick: () => { if (ln.final == null) { ln.proposed = ln.proposed.replace(c.suggestion, c.written); ln.unc = uncertainIdx(ln.proposed, [ln.a, ln.b]); } c.applied = false; c.basis = 'context'; renderPages(); scheduleSave(); } })));
+      continue;
+    }
     box.append(el('div', { class: 'note c' }, 'הצעה מסברא: ', el('b', { text: c.written }), ' ← ', el('b', { text: c.suggestion }), ' – ', c.reason, ' ',
       el('button', { class: 'btn alt sm', text: 'החל בעורך', onclick: () => openEditor(lineText(ln).replace(c.written, c.suggestion)) })));
   }
@@ -830,7 +850,7 @@ function bindSettings() {
     settings.rememberKey = $('rememberKey').checked; lsSet('htr.settings', settings);
     if (settings.rememberKey) lsSet('htr.key', apiKey); else localStorage.removeItem('htr.key');
   });
-  for (const id of ['modelRead', 'modelTorah']) $(id).addEventListener('change', () => { settings[id] = $(id).value; lsSet('htr.settings', settings); });
+  for (const id of ['modelRead', 'modelLine', 'modelTorah']) $(id).addEventListener('change', () => { settings[id] = $(id).value; lsSet('htr.settings', settings); });
   const models = lsGet('htr.models', [], Array.isArray).filter((m) => m && typeof m.id === 'string' && typeof m.label === 'string').map((m) => ({ id: clip(m.id, 120), label: clip(m.label, 120) }));
   if (models.length) fillModels(models);
   $('loadModels').addEventListener('click', loadModels);
