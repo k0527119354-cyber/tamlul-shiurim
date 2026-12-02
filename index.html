@@ -683,6 +683,63 @@ function mediaDuration(file){
     } catch (e) { res(0); }
   });
 }
+/* ---------- הפרדת אודיו מווידאו MP4 (בלי פענוח, בלי ספריות) ---------- */
+async function mp4AudioTrack(file){
+  const rd = async (o, n) => new DataView(await file.slice(o, o + n).arrayBuffer());
+  let off = 0, moov = null;
+  while (off + 8 <= file.size) {
+    const h = await rd(off, 16); let size = h.getUint32(0), hdr = 8;
+    const type = String.fromCharCode(h.getUint8(4), h.getUint8(5), h.getUint8(6), h.getUint8(7));
+    if (size === 1) { size = Number(h.getBigUint64(8)); hdr = 16; } else if (size === 0) size = file.size - off;
+    if (size < 8) return null;
+    if (type === "moov") { if (size > 200 * 1048576) return null; moov = await rd(off + hdr, size - hdr); break; }
+    off += size;
+  }
+  if (!moov) return null;
+  const kids = (dv, s, e) => { const out = []; let p = s; while (p + 8 <= e) { let sz = dv.getUint32(p), h = 8; const t = String.fromCharCode(dv.getUint8(p+4), dv.getUint8(p+5), dv.getUint8(p+6), dv.getUint8(p+7)); if (sz === 1) { sz = Number(dv.getBigUint64(p + 8)); h = 16; } else if (sz === 0) sz = e - p; if (sz < 8 || p + sz > e) break; out.push({ t, s: p + h, e: p + sz }); p += sz; } return out; };
+  const find = (dv, s, e, path) => { let cur = [{ s, e }]; for (const name of path) { const nx = []; for (const c of cur) for (const k of kids(dv, c.s, c.e)) if (k.t === name) nx.push(k); cur = nx; if (!cur.length) return []; } return cur; };
+  for (const trak of find(moov, 0, moov.byteLength, ["trak"])) {
+    const hd = find(moov, trak.s, trak.e, ["mdia", "hdlr"])[0];
+    if (!hd || String.fromCharCode(moov.getUint8(hd.s+8), moov.getUint8(hd.s+9), moov.getUint8(hd.s+10), moov.getUint8(hd.s+11)) !== "soun") continue;
+    const stbl = find(moov, trak.s, trak.e, ["mdia", "minf", "stbl"])[0]; if (!stbl) continue;
+    const get = (n) => find(moov, stbl.s, stbl.e, [n])[0];
+    const stsd = get("stsd"), stsz = get("stsz"), stsc = get("stsc"), stco = get("stco"), co64 = get("co64");
+    if (!stsd || !stsz || !stsc || !(stco || co64)) continue;
+    const ent = kids(moov, stsd.s + 8, stsd.e)[0]; if (!ent || ent.t !== "mp4a") return null;
+    // esds בתוך mp4a (אחרי 28 בתים של SampleEntry)
+    const esds = kids(moov, ent.s + 28, ent.e).find(k => k.t === "esds"); if (!esds) return null;
+    let asc = null; for (let p = esds.s + 4; p < esds.e - 2; p++) if (moov.getUint8(p) === 0x05) { let q = p + 1, len = 0, b; do { b = moov.getUint8(q++); len = (len << 7) | (b & 0x7f); } while (b & 0x80 && q < p + 5); if (len >= 2 && q + len <= esds.e) { asc = [moov.getUint8(q), moov.getUint8(q + 1)]; break; } }
+    if (!asc) return null;
+    const objType = asc[0] >> 3, freqIdx = ((asc[0] & 7) << 1) | (asc[1] >> 7), chan = (asc[1] >> 3) & 15;
+    if (objType !== 2 || freqIdx > 12 || !chan || chan > 7) return null;   // רק AAC-LC רגיל
+    const rates = [96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000,7350];
+    const fixed = moov.getUint32(stsz.s + 4), n = moov.getUint32(stsz.s + 8);
+    const sizes = new Uint32Array(n); for (let i = 0; i < n; i++) sizes[i] = fixed || moov.getUint32(stsz.s + 12 + i * 4);
+    const nCh = moov.getUint32((stco || co64).s + 4), cOff = new Float64Array(nCh);
+    for (let i = 0; i < nCh; i++) cOff[i] = stco ? moov.getUint32(stco.s + 8 + i * 4) : Number(moov.getBigUint64(co64.s + 8 + i * 8));
+    const nE = moov.getUint32(stsc.s + 4), offs = new Float64Array(n); let si = 0;
+    for (let e = 0; e < nE; e++) {
+      const first = moov.getUint32(stsc.s + 8 + e * 12) - 1, per = moov.getUint32(stsc.s + 12 + e * 12);
+      const last = e + 1 < nE ? moov.getUint32(stsc.s + 8 + (e + 1) * 12) - 1 : nCh;
+      for (let c = first; c < last && si < n; c++) { let o = cOff[c]; for (let k = 0; k < per && si < n; k++) { offs[si] = o; o += sizes[si]; si++; } }
+    }
+    if (si !== n) return null;
+    return { sizes, offs, n, rate: rates[freqIdx], freqIdx, chan, profile: objType - 1 };
+  }
+  return null;
+}
+function aacFile(file, tr, t0, t1, name){
+  const fps = tr.rate / 1024, a = Math.max(0, Math.floor(t0 * fps)), b = Math.min(tr.n, t1 == null ? tr.n : Math.ceil(t1 * fps));
+  const parts = [];
+  for (let i = a; i < b; i++) {
+    const len = tr.sizes[i] + 7, h = new Uint8Array(7);
+    h[0] = 0xFF; h[1] = 0xF1; h[2] = (tr.profile << 6) | (tr.freqIdx << 2) | (tr.chan >> 2); h[3] = ((tr.chan & 3) << 6) | (len >> 11);
+    h[4] = (len >> 3) & 0xFF; h[5] = ((len & 7) << 5) | 0x1F; h[6] = 0xFC;
+    parts.push(h, file.slice(tr.offs[i], tr.offs[i] + tr.sizes[i]));
+  }
+  return new File(parts, name, { type: "audio/aac" });
+}
+
 async function decodeMono(file){
   try {
     log("מפענח את קובץ השמע בדפדפן (" + (file.size / 1048576).toFixed(0) + " MB) – לקובץ ארוך זה לוקח דקה-שתיים...");
@@ -802,7 +859,14 @@ async function transcribeSrc(src, model, modelC, two, acc){
     const f = src.f;
     lastVideo = "";
     dur = await mediaDuration(f);
-    if (/^video/.test(f.type)) { const m = await uploadFile(f); m.video_metadata = { fps: 0.1 }; mediaFn = withClip(m); }
+    let tr = null;
+    if (/^video/.test(f.type)) { try { tr = await mp4AudioTrack(f); } catch (e) { tr = null; } }
+    if (tr) {
+      const aDur = tr.n * 1024 / tr.rate; if (!dur) dur = aDur;
+      log("מפריד את האודיו מהווידאו – מעלה רק את הקול (" + (tr.sizes.reduce((x, y) => x + y, 0) / 1048576).toFixed(1) + " MB במקום " + (f.size / 1048576).toFixed(0) + " MB).", "o");
+      mediaFn = (ch) => uploadFile(ch ? aacFile(f, tr, ch.start, ch.start + ch.len + ch.tail, "part" + (ch.i + 1) + ".aac") : aacFile(f, tr, 0, null, "audio.aac"));
+    }
+    else if (/^video/.test(f.type)) { const m = await uploadFile(f); m.video_metadata = { fps: 0.1 }; mediaFn = withClip(m); }
     else if ((/mpeg|mp3/.test(f.type) || /\.mp3$/i.test(f.name)) && dur > SEG + 60) {
       mediaFn = (ch) => { if (!ch) return uploadFile(f); const a = Math.floor(f.size * ch.start / dur), b = Math.min(f.size, Math.ceil(f.size * (ch.start + ch.len + ch.tail) / dur));
         return uploadFile(new File([f.slice(a, b, "audio/mpeg")], "part" + (ch.i + 1) + ".mp3", { type: "audio/mpeg" })); };
