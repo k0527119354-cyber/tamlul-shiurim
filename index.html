@@ -540,6 +540,8 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 async function batchOne(model, body, label){
   const req = { contents: body.contents, generationConfig: body.generationConfig };
   if (body.tools) req.tools = body.tools;
+  if (body.safetySettings) req.safetySettings = body.safetySettings;
+  if (body.systemInstruction) req.systemInstruction = body.systemInstruction;
   const op = await api("/v1beta/models/" + encodeURIComponent(model) + ":batchGenerateContent", { method:"POST", headers:{ "Content-Type":"application/json" },
     body: JSON.stringify({ batch: { display_name: "tamlul", input_config: { requests: { requests: [ { request: req, metadata: { key: "r1" } } ] } } } }) });
   const name = (op && (op.name || (op.metadata && op.metadata.name))) || "";
@@ -568,14 +570,16 @@ async function generate(model, firstParts, useSearch, acc, label, thinking, opt)
   opt = opt || {};
   const contents = [{ role:"user", parts: firstParts }];
   const wait = $("whenWait").checked;
-  let full = "", lowMedia = firstParts.some(p => p.file_data), flex = wait, useBatch = false, retries = 0;
+  let full = "", lowMedia = firstParts.some(p => p.file_data), flex = wait, useBatch = false, retries = 0, thr = "OFF";
   for (let round = 0; round < 6; round++) {
     const body = { contents, generationConfig: { maxOutputTokens: outLimit(model), temperature: 0.2 } };
     if (useSearch) body.tools = [{ google_search: {} }];
     if (lowMedia) body.generationConfig.mediaResolution = "MEDIA_RESOLUTION_LOW";
     if (thinking && thinking !== "auto") body.generationConfig.thinkingConfig = { thinkingLevel: thinking };
     if (flex) body.service_tier = "flex";
-    body.safetySettings = ["HARM_CATEGORY_HARASSMENT","HARM_CATEGORY_HATE_SPEECH","HARM_CATEGORY_SEXUALLY_EXPLICIT","HARM_CATEGORY_DANGEROUS_CONTENT","HARM_CATEGORY_CIVIC_INTEGRITY"].map(c => ({ category: c, threshold: "BLOCK_NONE" }));
+    body.safetySettings = ["HARASSMENT","HATE_SPEECH","SEXUALLY_EXPLICIT","DANGEROUS_CONTENT"].map(c => ({ category: "HARM_CATEGORY_" + c, threshold: thr }));
+    if (opt.strict) body.systemInstruction = { parts: [{ text: STUDY_NOTE }] };
+    if (opt.temp != null) body.generationConfig.temperature = opt.temp;
     log(label + (round ? " – המשך " + round : "") + " (" + model + ")...");
     let j;
     try {
@@ -592,6 +596,7 @@ async function generate(model, firstParts, useSearch, acc, label, thinking, opt)
       }
       if (/\((429|503)\)/.test(e.message) && retries++ < 3) { log("גוגל עמוס – מנסה שוב בעוד חצי דקה.", "e"); await sleep(30000); round--; continue; }
       if (!/\(400\)/.test(e.message)) throw e;
+      if (thr === "OFF") { thr = "BLOCK_NONE"; round--; continue; }
       if (thinking && thinking !== "auto") { log("המודל לא קיבל את הגבלת החשיבה – מנסה בלי.", "e"); thinking = "auto"; round--; continue; }
       if (!lowMedia) {
         if (firstParts.some(p => p.video_metadata && (p.video_metadata.start_offset || p.video_metadata.end_offset))) { const er = new Error("CLIP_REJECTED: " + e.message); er.clip = true; throw er; }
@@ -776,16 +781,39 @@ const STUDY_NOTE = "הקשר חשוב: זהו שיעור הלכתי-לימודי
 async function doChunk(model, mediaFn, ch, acc, two, o){
   o = o || {};
   const part = await mediaFn(ch);
-  const g = { strict: true, relaxed: !!o.relaxed }, pre = o.relaxed ? STUDY_NOTE : "";
-  const tag = (ch ? (ch.sub ? "קטע משנה (דקות " + Math.round(ch.start / 60) + "–" + Math.round((ch.start + ch.len) / 60) + ")" : "קטע " + (ch.i + 1) + " (מדקה " + Math.round(ch.start / 60) + ")") : "השיעור כולו") + (o.relaxed ? " [הגדרות בטיחות מקלות]" : "");
+  const g = { strict: true, temp: o.temp }, pre = "";
+  const tag = (ch ? (ch.sub ? "קטע משנה (דקות " + Math.round(ch.start / 60) + "–" + Math.round((ch.start + ch.len) / 60) + ")" : "קטע " + (ch.i + 1) + " (מדקה " + Math.round(ch.start / 60) + ")") : "השיעור כולו") + (o.temp != null ? " [ניסיון חוזר]" : "");
   if (!two) {
     const he = await generate(model, [part, { text: pre + promptTranscribe(ch) }], false, acc, tag + ": מתמלל לעברית", $("thinkMain").value, g);
     return { yid: "", he };
   }
   const yid = await generate(model, [part, { text: pre + promptYiddish(ch) }], false, acc, tag + ": שלב א – יידיש מדויק", $("thinkMain").value, g);
   if (isEmptyChunk(yid)) return { yid: "", he: "" };
-  const he = await generate(model, [{ text: pre + promptTranslate(yid) }], false, acc, tag + ": שלב ב – עברית", $("thinkMain").value, g);
+  let he;
+  try { he = await generate(model, [{ text: promptTranslate(yid) }], false, acc, tag + ": שלב ב – עברית", $("thinkMain").value, g); }
+  catch (e) { if (!e.blocked) throw e; log(tag + ": התרגום נחסם – מתרגם בחלקים קטנים, בלי לחזור לאודיו.", "e"); he = await translateSplit(model, yid, acc, tag, 0); }
   return { yid, he };
+}
+
+function fallbackModel(model){
+  const ms = [...$("modelMain").options].map(o => o.value);
+  if (/pro/i.test(model)) return ms.find(m => m === "gemini-flash-latest") || ms.find(m => /flash/.test(m) && !/lite|image|banana|live|tts/.test(m)) || model;
+  return ms.find(m => m === "gemini-pro-latest") || ms.find(m => /pro/.test(m) && !/image|tts|customtools/.test(m)) || model;
+}
+async function translateSplit(model, yid, acc, tag, depth){
+  // מתרגם את היידיש בחלקים; חלק שנחסם מתפצל שוב, ובסוף עובר למודל אחר. מה שנשאר חסום נכנס ביידיש עם סימון.
+  const paras = yid.split(/\n\s*\n/).filter(x => x.trim());
+  const tryOne = async (txt, m) => { try { return await generate(m, [{ text: promptTranslate(txt) }], false, acc, tag + ": תרגום חלקי" + (m !== model ? " [" + m + "]" : ""), $("thinkMain").value, { strict: true }); } catch (e) { if (!e.blocked) throw e; return null; } };
+  if (paras.length <= 1 || depth >= 3) {
+    const t = yid.trim(); if (!t) return "";
+    return (await tryOne(t, model)) || (await tryOne(t, fallbackModel(model))) || ("[לא תורגם – נחסם]\n" + t);
+  }
+  const mid = Math.ceil(paras.length / 2), out = [];
+  for (const half of [paras.slice(0, mid), paras.slice(mid)]) {
+    const txt = half.join("\n\n"); const r = await tryOne(txt, model);
+    out.push(r != null ? r : await translateSplit(model, txt, acc, tag, depth + 1));
+  }
+  return out.join("\n\n");
 }
 
 /* ---------- קטע עמיד: זיהוי חסימה, פיצול לקטעים קטנים, הקלה בבטיחות ---------- */
@@ -801,19 +829,26 @@ async function robustChunk(model, mediaFn, ch, acc, two, st){
   if (first && !why) why = "קצר מדי";
   if (!ch) { st.blocked++; st.gaps.push([0, 0]); log("השיעור נחסם (" + why + ") ואין אפשרות לפצל אותו.", "e"); return first || { he: "", yid: "" }; }
   st.blocked++;
-  log("⚠ קטע " + (ch.i + 1) + " (דקות " + Math.round(ch.start / 60) + "–" + Math.round((ch.start + ch.len) / 60) + ") לא הושלם (" + why + "). מריץ מחדש בקטעים של 4 דקות.", "e");
+  const alt = fallbackModel(model);
+  log("⚠ קטע " + (ch.i + 1) + " (דקות " + Math.round(ch.start / 60) + "–" + Math.round((ch.start + ch.len) / 60) + ") לא הושלם (" + why + "). מנסה שוב, ואם צריך במודל " + alt + ".", "e");
+  for (const s2 of [{ m: model, temp: 0.7 }, { m: alt, temp: 0.3 }]) {
+    if (s2.m === model && s2.temp === 0.7 && !why) continue;
+    try { st.retried++; const r = await doChunk(s2.m, mediaFn, ch, acc, two, { temp: s2.temp }); if (ch.last || !tooShort(r.he, ch.len)) { st.recovered++; return Object.assign(absol(r, ch), { hadBlock: true }); } }
+    catch (e) { if (!e.blocked) throw e; }
+  }
+  log("הקטע עדיין חסום – מפצל לקטעים של 4 דקות.", "e");
   const end = ch.start + ch.len, outHe = [], outYid = [];
   for (let s0 = ch.start, k = 0; s0 < end - 5; s0 += SUBSEG, k++) {
     const last = s0 + SUBSEG >= end;
     const sc = { i: ch.i * 100 + k, sub: true, start: s0, len: Math.min(SUBSEG, end - s0), tail: last ? ch.tail : 20, last: ch.last && last };
     st.retried++;
     let r = null;
-    for (const relaxed of [false, true]) {
-      try { r = await doChunk(model, mediaFn, sc, acc, two, { relaxed }); if (!sc.last && tooShort(r.he, sc.len)) { r = null; if (!relaxed) continue; } break; }
+    for (const s2 of [{ m: model, temp: 0.5 }, { m: alt, temp: 0.3 }]) {
+      try { r = await doChunk(s2.m, mediaFn, sc, acc, two, { temp: s2.temp }); if (!sc.last && tooShort(r.he, sc.len)) { r = null; continue; } break; }
       catch (e) { if (!e.blocked) throw e; r = null; }
     }
     if (r && (r.he || "").trim()) { st.recovered++; const a = absol(r, sc); outHe.push(a.he); outYid.push(a.yid); }
-    else { st.gaps.push([sc.start, sc.start + sc.len]); log("✖ דקות " + Math.round(sc.start / 60) + "–" + Math.round((sc.start + sc.len) / 60) + " נשארו חסומות גם בהגדרות מקלות.", "e"); }
+    else { st.gaps.push([sc.start, sc.start + sc.len]); log("✖ דקות " + Math.round(sc.start / 60) + "–" + Math.round((sc.start + sc.len) / 60) + " נשארו חסומות גם במודל החלופי.", "e"); }
   }
   return { he: outHe.join("\n\n"), yid: outYid.join("\n\n"), hadBlock: true };
 }
