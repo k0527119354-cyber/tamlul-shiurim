@@ -608,7 +608,9 @@ async function generate(model, firstParts, useSearch, acc, label, thinking, opt)
     full += piece;
     if (c.finishReason !== "MAX_TOKENS") {
       if (c.finishReason && c.finishReason !== "STOP") {
-        log("הערה: הסתיים עם " + c.finishReason, "e");
+        const rs = (c.safetyRatings || []).filter(r => r.blocked || /HIGH|MEDIUM/.test(r.probability || "")).map(r => (r.category || "").replace("HARM_CATEGORY_", "") + "=" + (r.probability || "") + (r.blocked ? "(נחסם)" : ""));
+        log("הערה: הסתיים עם " + c.finishReason + (rs.length ? " – קטגוריה: " + rs.join(", ") : " – בלי קטגוריה (חסימה פנימית של גוגל)") + (c.finishMessage ? " – " + clip(c.finishMessage, 120) : "") + " [" + model + "]", "e");
+        window._safetyLog = (window._safetyLog || []).concat([{ t: Date.now(), label, model, reason: c.finishReason, ratings: c.safetyRatings || null, msg: c.finishMessage || "", partialLen: (full || "").length }]);
         if (opt.strict && /SAFETY|PROHIBITED|BLOCKLIST|SPII|RECITATION|OTHER/.test(c.finishReason)) { const er = new Error(label + ": נחסם (" + c.finishReason + ")"); er.blocked = c.finishReason; er.partial = full; throw er; }
       }
       break;
