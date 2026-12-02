@@ -96,7 +96,8 @@
   <div id="paneYt">
     <label for="ytUrl">קישור (יוטיוב, דרופבוקס, גוגל דרייב או קובץ ישיר). כמה קישורים – כל אחד בשורה</label>
     <textarea id="ytUrl" dir="ltr" rows="3" placeholder="https://www.youtube.com/watch?v=..."></textarea>
-    <div class="muted">רק קישורים ציבוריים. כמה קישורים יחד יוצאים כקובץ ZIP של קובצי וורד.</div>
+    <div class="muted">רק קישורים ציבוריים. כמה קישורים יחד יוצאים כקובץ ZIP של קובצי וורד. אפשר לכתוב אחרי כל קישור, ברווח, את אורך השיעור (למשל <span dir="ltr">73</span> או <span dir="ltr">1:13:20</span>), כדי שהכלי לא יבקש קטעים אחרי הסוף.</div>
+    <label>אורך השיעור בדקות (לקישור בודד, אם לא נכתב ליד הקישור): <input id="ytDur" type="number" min="1" max="600" style="width:6em"></label>
   </div>
   <div id="paneFile" class="hidden">
     <label for="fileIn">קובץ שמע או וידאו (אפשר לבחור כמה)</label>
@@ -877,6 +878,23 @@ let mode = "yt", timerId = null, lastVideo = "";
 function setMode(m){ mode = m; $("tabYt").classList.toggle("on", m === "yt"); $("tabFile").classList.toggle("on", m === "file");
   $("paneYt").classList.toggle("hidden", m !== "yt"); $("paneFile").classList.toggle("hidden", m !== "file"); }
 
+function parseDur(d){
+  if (!d) return 0; d = String(d).trim();
+  if (/^\d+(\.\d+)?$/.test(d)) return Math.round(Number(d) * 60);          // דקות
+  if (/^\d{1,2}(:\d{2}){1,2}$/.test(d)) { const p = d.split(":").map(Number); return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p[0] * 60 + p[1]; }
+  return 0;
+}
+async function ytDuration(u){
+  // אורך הסרטון מ-YouTube Data API עם אותו מפתח (עובד רק אם ה-API מופעל בפרויקט; אחרת מחזיר 0 בשקט)
+  const id = ytId(u), key = getKey(); if (!id || !key) return 0;
+  try {
+    const r = await fetch("https://www.googleapis.com/youtube/v3/videos?part=contentDetails&id=" + id, { headers: { "x-goog-api-key": key }, referrerPolicy: "no-referrer" });
+    if (!r.ok) return 0;
+    const j = await r.json(), iso = j && j.items && j.items[0] && j.items[0].contentDetails && j.items[0].contentDetails.duration;
+    const m = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(iso || ""); if (!m) return 0;
+    return (+(m[1] || 0)) * 86400 + (+(m[2] || 0)) * 3600 + (+(m[3] || 0)) * 60 + (+(m[4] || 0));
+  } catch (e) { return 0; }
+}
 function isYouTube(u){ try { const x = new URL(u); return /^https:$/.test(x.protocol) && /(^|\.)youtube\.com$|(^|\.)youtu\.be$/.test(x.hostname); } catch(e){ return false; } }
 function ytId(u){ try { const x = new URL(u); const id = /youtu\.be$/.test(x.hostname) ? x.pathname.slice(1) : (x.searchParams.get("v") || (x.pathname.match(/\/(?:live|shorts|embed)\/([\w-]{11})/) || [])[1]); return /^[\w-]{11}$/.test(id || "") ? id : ""; } catch(e){ return ""; } }
 
@@ -901,7 +919,11 @@ async function fetchLink(u){
   return new File([blob], name, { type: ct || blob.type || "audio/mpeg" });
 }
 function sourcesFromForm(){
-  if (mode === "yt") return $("ytUrl").value.split(/\s*\n\s*/).map(x => x.trim()).filter(Boolean).map(u => isYouTube(u) ? { kind:"yt", u } : { kind:"url", u });
+  if (mode === "yt") {
+    const lines = $("ytUrl").value.split(/\s*\n\s*/).map(x => x.trim()).filter(Boolean);
+    const one = Number($("ytDur").value) > 0 ? Number($("ytDur").value) * 60 : 0;
+    return lines.map(line => { const [u, d] = line.split(/\s+/); const dur = parseDur(d) || (lines.length === 1 ? one : 0); return isYouTube(u) ? { kind:"yt", u, dur } : { kind:"url", u, dur }; });
+  }
   const fs = [...$("fileIn").files, ...$("dirIn").files].filter(f => /^(audio|video)\//.test(f.type) || /\.(mp3|m4a|wav|ogg|opus|aac|flac|wma|mp4|webm|mkv|mov)$/i.test(f.name));
   fs.sort((x, y) => (x.webkitRelativePath || x.name).localeCompare(y.webkitRelativePath || y.name, "he", { numeric:true }));
   return fs.map(f => ({ kind:"file", f }));
@@ -911,14 +933,17 @@ function baseName(src, i){ const n = src.f ? src.f.name : (src.u || ""); return 
 async function transcribeSrc(src, model, modelC, two, acc){
   let mediaFn, dur = 0, split = true, pcm = null;
   const withClip = (base) => (ch) => ch ? Object.assign({}, base, { video_metadata: Object.assign({}, base.video_metadata || {}, { start_offset: ch.start + "s", end_offset: (ch.start + ch.len + ch.tail) + "s" }) }) : base;
-  if (src.kind === "url") src = { kind:"file", f: await fetchLink(src.u) };
+  if (src.kind === "url") src = { kind:"file", f: await fetchLink(src.u), dur: src.dur };
   if (src.kind === "yt") {
     lastVideo = ytId(src.u);
+    dur = src.dur || await ytDuration(src.u);
+    if (dur) log("אורך השיעור: " + fmtMin(dur) + (src.dur ? " (כפי שהוזן)" : " (מיוטיוב)") + ".", "o");
+    else log("אורך הסרטון לא ידוע – הכלי יעצור כשיגיע לקטע ריק. כדי לחסוך, כתבו את האורך ליד הקישור.", "e");
     mediaFn = withClip({ file_data: { file_uri: src.u }, video_metadata: { fps: 0.1 } });
   } else {
     const f = src.f;
     lastVideo = "";
-    dur = await mediaDuration(f);
+    dur = (await mediaDuration(f)) || src.dur || 0;
     let tr = null;
     if (/^video/.test(f.type)) { try { tr = await mp4AudioTrack(f); } catch (e) { tr = null; } }
     if (tr) {
