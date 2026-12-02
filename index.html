@@ -895,6 +895,26 @@ async function ytDuration(u){
     return (+(m[1] || 0)) * 86400 + (+(m[2] || 0)) * 3600 + (+(m[3] || 0)) * 60 + (+(m[4] || 0));
   } catch (e) { return 0; }
 }
+async function ytProbeDuration(u){
+  // חיפוש בינארי זול: שואלים את ג'מיני על קטע של 5 שניות בנקודה מסוימת. אם הנקודה אחרי הסוף – גוגל דוחה.
+  const models = [...$("modelMain").options].map(o => o.value);
+  const pm = ["gemini-flash-lite-latest", "gemini-flash-latest"].find(m => models.includes(m)) || $("modelMain").value;
+  const exists = async (t) => {
+    const body = { contents: [{ role: "user", parts: [{ file_data: { file_uri: u }, video_metadata: { start_offset: t + "s", end_offset: (t + 5) + "s", fps: 0.2 } }, { text: "ענה במילה אחת: כן" }] }],
+      generationConfig: { maxOutputTokens: 8, temperature: 0, mediaResolution: "MEDIA_RESOLUTION_LOW" } };
+    try { const j = await api("/v1beta/models/" + encodeURIComponent(pm) + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      return !!(j && j.candidates && j.candidates.length); }
+    catch (e) { if (/\(400\)/.test(e.message)) return false; throw e; }
+  };
+  try {
+    log("בודק את אורך הסרטון ביוטיוב (כמה בדיקות קצרות וזולות)...");
+    if (!(await exists(0))) return 0;
+    let lo = 0, hi = 600;
+    while (hi < 8 * 3600 && await exists(hi)) { lo = hi; hi *= 2; }
+    while (hi - lo > 30) { const mid = Math.round((lo + hi) / 2); if (await exists(mid)) lo = mid; else hi = mid; }
+    return lo + 5;
+  } catch (e) { log("בדיקת האורך נכשלה (" + clip(e.message, 80) + ").", "e"); return 0; }
+}
 function isYouTube(u){ try { const x = new URL(u); return /^https:$/.test(x.protocol) && /(^|\.)youtube\.com$|(^|\.)youtu\.be$/.test(x.hostname); } catch(e){ return false; } }
 function ytId(u){ try { const x = new URL(u); const id = /youtu\.be$/.test(x.hostname) ? x.pathname.slice(1) : (x.searchParams.get("v") || (x.pathname.match(/\/(?:live|shorts|embed)\/([\w-]{11})/) || [])[1]); return /^[\w-]{11}$/.test(id || "") ? id : ""; } catch(e){ return ""; } }
 
@@ -936,8 +956,11 @@ async function transcribeSrc(src, model, modelC, two, acc){
   if (src.kind === "url") src = { kind:"file", f: await fetchLink(src.u), dur: src.dur };
   if (src.kind === "yt") {
     lastVideo = ytId(src.u);
-    dur = src.dur || await ytDuration(src.u);
-    if (dur) log("אורך השיעור: " + fmtMin(dur) + (src.dur ? " (כפי שהוזן)" : " (מיוטיוב)") + ".", "o");
+    let how = "כפי שהוזן";
+    dur = src.dur;
+    if (!dur) { dur = await ytDuration(src.u); how = "מיוטיוב"; }
+    if (!dur) { dur = await ytProbeDuration(src.u); how = "בבדיקה מול ג'מיני, בדיוק של חצי דקה"; }
+    if (dur) log("אורך השיעור: " + fmtMin(dur) + " (" + how + ").", "o");
     else log("אורך הסרטון לא ידוע – הכלי יעצור כשיגיע לקטע ריק. כדי לחסוך, כתבו את האורך ליד הקישור.", "e");
     mediaFn = withClip({ file_data: { file_uri: src.u }, video_metadata: { fps: 0.1 } });
   } else {
