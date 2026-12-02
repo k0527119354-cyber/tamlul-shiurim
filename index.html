@@ -574,7 +574,7 @@ async function generate(model, firstParts, useSearch, acc, label, thinking, opt)
     if (lowMedia) body.generationConfig.mediaResolution = "MEDIA_RESOLUTION_LOW";
     if (thinking && thinking !== "auto") body.generationConfig.thinkingConfig = { thinkingLevel: thinking };
     if (flex) body.service_tier = "flex";
-    if (opt.relaxed) body.safetySettings = ["HARM_CATEGORY_HARASSMENT","HARM_CATEGORY_HATE_SPEECH","HARM_CATEGORY_SEXUALLY_EXPLICIT","HARM_CATEGORY_DANGEROUS_CONTENT","HARM_CATEGORY_CIVIC_INTEGRITY"].map(c => ({ category: c, threshold: "BLOCK_NONE" }));
+    body.safetySettings = ["HARM_CATEGORY_HARASSMENT","HARM_CATEGORY_HATE_SPEECH","HARM_CATEGORY_SEXUALLY_EXPLICIT","HARM_CATEGORY_DANGEROUS_CONTENT","HARM_CATEGORY_CIVIC_INTEGRITY"].map(c => ({ category: c, threshold: "BLOCK_NONE" }));
     log(label + (round ? " – המשך " + round : "") + " (" + model + ")...");
     let j;
     try {
